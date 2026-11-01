@@ -1,47 +1,46 @@
-# Stream Local 🎬
+# Stream Local
 
-[![Website](https://img.shields.io/website?url=https%3A%2F%2Fstreamlocal.github.io%2F&up_message=Online&up_color=green&down_message=Offline&down_color=red)](https://streamlocal.github.io/)
-[![GitHub license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/streamlocal/streamlocal.github.io)
+[Open Stream Local](https://streamlocal.github.io/) · [ChatGPT-hosted version](https://stream-local.akuszewski28.chatgpt.site)
 
-**[Visit Stream Local Live](https://streamlocal.github.io/)**
+A browser interface for discovering movies, TV shows, and live sports. This GitHub Pages version uses the same application files and Supabase project as the ChatGPT-hosted version.
 
-Stream Local is a premium, highly customizable web interface for discovering and streaming movies and TV shows. Hosted entirely on GitHub Pages, it acts as a lightweight aggregator that pulls metadata from TMDB and connects to third-party streaming servers—all while actively blocking intrusive popup ads.
+## Features
 
-## ✨ Features
+- Dark and Light modes with Classic, Glassy · Mac, Redesign, and Editorial styles. Saved Chill preferences migrate to Dark.
+- Search suggestions with arrow-key, Enter, and Escape controls; recent searches, genre shortcuts, and Cmd/Ctrl+K focus.
+- Movie/show type and year labels, relevant title matching, and explicit load-more results.
+- Username accounts with separate sign-in and create-account forms, password visibility, confirmation, validation, and sync feedback. Existing accounts remain compatible.
+- Favorites, continue watching, configurable movie/TV/sports sources, and profile import/export.
+- Source fallback with playback monitoring where providers expose compatible events. Loading an iframe alone does not prove playback, and automatic attempts stop after one pass.
 
-* **Universal Streaming:** Watch almost any movie or TV show directly from your browser.
-* **Built-in Popup Blocker:** Aggressive, multi-layered popup and redirect prevention so you can watch without interruption.
-* **Customizable UI:** Choose between Dark, Light, and "Chill" themes, alongside Classic, Glassy, or Redesign layouts.
-* **Bring Your Own Sources:** Easily add, manage, and prioritize custom third-party streaming server URLs in the settings.
-* **Personalized Watchlist:** Save your favorite shows and movies to your local list.
-* **Data Portability:** Export and import your profile (watch history, lists, API keys, and custom sources) as a JSON file.
-* **Responsive Design:** Fully optimized for desktop, tablet, and mobile viewing.
+## Files and local preview
 
-## 🚀 Getting Started
+`index.html` is the GitHub Pages entry point. `StreamLocal.html` is a matching alternate entry point. Both depend on `appearance.css`, `ui.js`, `account.js`, and `playback.js` in the same directory.
 
-Stream Local runs entirely in your browser. No server setup or installation is required! 
+Serve the repository with a static HTTP server, for example:
 
-1. Go to the [Live Site](https://streamlocal.github.io/).
-2. **Configure Streaming Sources (Optional):**
-   * The app comes with default 3rd-party providers. You can manage these or add your own custom video server templates in the Settings menu.
-3. **Search and Watch:** Use the search bar to find content or browse the trending/popular carousels on the homepage.
+```sh
+python3 -m http.server 4173
+```
 
-## ⚙️ How It Works
+Run all regression checks with Node.js:
 
-This project is a static single-page application (SPA) using plain HTML, CSS, and Vanilla JavaScript. `index.html` contains the interface and styles; `playback.js` contains the managed source catalog, saved-list migrations, and playback monitoring. 
+```sh
+node --test tests/*.test.cjs
+```
 
-* **Metadata:** Fetched via TMDB API.
-* **Video Playback:** Handled by dynamically embedding third-party host URLs into an iframe.
-* **Storage:** All watchlists, history, and settings are saved locally to your browser's `localStorage`.
+The 35 checks cover account validation and session/error behavior, search ordering and pagination, profile migration, source catalogs, and playback monitoring. Account service tests use mocks; real-account login and full third-party playback are separate live-service checks.
 
-## ⚠️ Disclaimer
+## Accounts and browser data
 
-**Stream Local does not host, upload, or manage any media files.** This project simply functions as a client-side search engine and UI wrapper that displays content from third-party providers on the web. We have no control over the media put up by third-party sites. All legal issues, DMCA requests, or copyright takedowns should be directed to the respective third-party platforms hosting the files.
+Account sync uses the existing Supabase project and `user_data` structure. No database migration is required for this update. GitHub Pages and the ChatGPT-hosted site have separate browser storage; sign in to the same account to retrieve synced lists and preferences on either site. Profile exports can transfer local data and may contain your TMDB key; keep exports private.
 
 ## Playback maintenance
 
-CineSrc, MoviesAPI, and VixSrc are first in the source catalog. Existing browser lists, synced profiles, and imported profiles receive catalog updates while retaining custom sources and intentional deletions. Provider availability and video quality vary by title.
+Edit the managed catalog in `playback.js`, increase its `revision`, assign that revision to genuinely new entries' `added` value, and update the script version in both HTML entry points. Stable source IDs preserve custom sources, ordering, and intentional removals when lists migrate.
 
-To update the catalog, edit `playback.js`, increase its `revision`, assign that revision to genuinely new entries' `added` field, and update the script version in `index.html`. Playback monitoring uses active-frame, origin-checked media events where supported; loading an iframe document alone does not prove that video works. Legacy players without events retain manual source switching. Automatic fallback stops after one pass.
+Provider availability, video quality, and language tracks vary by title. For players that do not expose compatible playback events, use manual source switching and the embedded player's own playback controls.
 
-Run the regression checks with `node --test tests/playback.test.cjs`.
+## Disclaimer
+
+Stream Local does not host or upload media. It displays metadata and third-party players. Content availability and the operation of third-party sites are outside this project's control; legal issues should be directed to the relevant hosting provider.

@@ -126,9 +126,9 @@ function actualFunction(name) {
 test('real application migration also handles old cloud sync and exports the updated revision', async () => {
   const storage = new Map([['aether_v4_sources', JSON.stringify(legacy)], ['aether_v2_last_source', 'VidEasy']]);
   const context = vm.createContext({
-    StreamPlayback: playback, DEFAULT_SOURCES: playback.defaults, SOURCES: [], currentSrc: 0, currentUser: { id: 'user' },
+    StreamUI: require(path.join(appRoot, 'ui.js')), StreamPlayback: playback, DEFAULT_SOURCES: playback.defaults, SOURCES: [], currentSrc: 0, currentUser: { id: 'user' },
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)), removeItem: key => storage.delete(key) },
-    renderSourceSettings() {}, updateProfileButton() {}, syncToServer() {},
+    renderSourceSettings() {}, updateProfileButton() {}, syncToServer() {}, loadSportsSources() {}, renderSportsSourceSettings() {}, loadHistory() {}, loadWatchlist() {},
     supabaseClient: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { app_data: { sources: [...legacy, custom] } } }) }) }) }) }
   });
   vm.runInContext(['readSourceSetting', 'persistSourceCatalog', 'loadSources', 'getAppData', 'loadFromServer'].map(actualFunction).join('\n'), context);
