@@ -24,7 +24,7 @@
     nwsl: { name: 'NWSL+', access: 'Free account', description: 'Select live matches and replays', url: 'https://www.nwslsoccer.com/how-to-watch' },
     mlb: { name: 'MLB.TV', access: 'Free select games', description: 'MLB Free Game of the Day in season. Other games may need a subscription.', url: 'https://www.mlb.com/live-stream-games' },
     roku: { name: 'Roku Sports Channel', access: 'Free', description: 'Select live sports and replays', url: 'https://www.roku.com/whats-on/stream-live-sports' },
-    redbull: { name: 'Red Bull TV', access: 'Free', description: 'Live and on-demand action sports', url: 'https://www.redbull.com/us-en/tv' },
+    redbull: { name: 'Red Bull TV', access: 'Free', description: 'Action sports events and viewing options', url: 'https://www.redbull.com/us-en/events' },
     pluto: { name: 'Golazo on Pluto TV', access: 'Free', description: 'Alternate player for live soccer and match coverage', url: 'https://pluto.tv/us/watch/live-tv/31506/' },
     tubi: { name: 'Tubi Live TV', access: 'Free', description: 'Live sports channels and sports programming', url: 'https://tubitv.com/live' },
     espn: { name: 'ESPN', access: 'Subscription or TV provider', description: 'Watch and browse the ESPN schedule', url: 'https://www.espn.com/watch/schedule/' },
