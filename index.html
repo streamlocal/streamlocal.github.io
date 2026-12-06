@@ -715,6 +715,22 @@ nav.scrolled {
   opacity: 1;
 }
 
+#continue-carousel .watch-progress {
+  display: block;
+  height: 3px;
+  width: 100%;
+  margin-top: 5px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgba(255,255,255,.3);
+}
+
+#continue-carousel .watch-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
 .card-title {
   font-size: 13px;
   font-weight: 600;
@@ -5053,7 +5069,7 @@ nav.scrolled {
 
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 
-<script src="playback.js?v=20261021"></script>
+<script src="playback.js?v=20261115"></script>
 <script>
 /* ===== STYLE & THEME SETUP ===== */
 let savedStyle = StreamUI.styles.includes(localStorage.getItem('aether_v2_style')) ? localStorage.getItem('aether_v2_style') : 'new';
@@ -6225,6 +6241,7 @@ function showSportsPlayerHint() {
 function openSportsGame(gameId) {
   ++mediaRequestId;
   playbackMonitor.stop();
+  flushWatchProgress(true);
   clearTimeout(failoverTimer);
   showPlaybackNotice('');
   const requestId = mediaRequestId;
@@ -6242,7 +6259,6 @@ function openSportsGame(gameId) {
   setupMediaSession(title, `${game.league} Sports`);
 
   // Open player — add sports-mode class
-  playerOpenTime = Date.now();
   document.body.style.overflow = 'hidden';
   const overlay = document.getElementById('player-overlay');
   overlay.classList.add('open', 'sports-mode');
@@ -7177,15 +7193,7 @@ async function showDetails(id, type) {
       let sOpts = currentModalSeasons.map(x => `<option value="${x.season_number}">Season ${x.season_number}</option>`).join('');
       document.getElementById('modal-season-select').innerHTML = sOpts;
 
-      let defaultS = 1;
-      try {
-        const raw = localStorage.getItem('aether_v2_history');
-        if (raw) {
-          const h = JSON.parse(raw);
-          const histItem = h.find(x => x.id === id);
-          if (histItem) defaultS = histItem.s || 1;
-        }
-      } catch (err) {}
+      let defaultS = findHistoryItem(id, 'tv')?.s || 1;
 
       if (!currentModalSeasons.find(x => x.season_number === defaultS)) {
         defaultS = currentModalSeasons[0].season_number;
@@ -7212,15 +7220,8 @@ async function loadModalEpisodes(seasonNum) {
     return;
   }
 
-  let currentE = null;
-  try {
-    const raw = localStorage.getItem('aether_v2_history');
-    if (raw) {
-      const h = JSON.parse(raw);
-      const histItem = h.find(x => x.id === currentModalId);
-      if (histItem && histItem.s === s) currentE = histItem.e;
-    }
-  } catch (err) {}
+  const histItem = findHistoryItem(currentModalId, 'tv');
+  const currentE = histItem?.s === s ? histItem.e : null;
 
   container.innerHTML = data.episodes.map(ep => {
     const isHist = currentE === ep.episode_number;
@@ -7351,35 +7352,30 @@ function deleteHistoryItem(id, type = null) {
   syncToServer();
 }
 
-function saveHistory(id, type, meta, s, e, addedProgress = 0, absolute = false) {
-  let hist = [];
+function readHistory() {
   try {
-    const raw = localStorage.getItem('aether_v2_history');
-    if (raw) hist = JSON.parse(raw) || [];
-  } catch (err) { }
+    const history = JSON.parse(localStorage.getItem('aether_v2_history') || '[]');
+    if (Array.isArray(history)) return history.filter(item => item && item.meta && Number.isInteger(item.id) && ['movie','tv'].includes(item.type));
+  } catch (_) {}
+  return [];
+}
 
+function findHistoryItem(id, type, season = null, episode = null) {
+  return readHistory().find(item => item.id === id && item.type === type &&
+    (type === 'movie' || ((season === null || item.s === season) && (episode === null || item.e === episode))));
+}
+
+function saveHistory(id, type, meta, s, e, playback = null, refresh = true) {
+  const hist = readHistory();
   let episode_count = 1;
   if (type === 'tv' && meta.seasons) {
     const sData = meta.seasons.find(x => x.season_number === s);
     if (sData) episode_count = sData.episode_count || 1;
   }
 
-  // Find existing to preserve progress if not explicitly added
-  const existing = hist.find(x => x.id === id && x.type === type && x.s === s && x.e === e);
-  let currentProgress = existing ? (existing.progress || 0) : 0;
-
-  if (absolute && Number.isFinite(addedProgress)) {
-    currentProgress = addedProgress;
-  } else if (addedProgress > 0) {
-    currentProgress += addedProgress;
-  } else if (!existing) {
-    // New item, start at 0 or a small amount
-    currentProgress = 0;
-  }
-
-  // Clamp to 95% so it doesn't look completely finished if they are in continue watching
-  if (currentProgress > 95) currentProgress = 95;
-
+  const existing = hist.find(x => x.id === id && x.type === type && (type === 'movie' || (x.s === s && x.e === e)));
+  const progress = playback?.progress ?? existing?.progress;
+  const position = playback?.position ?? existing?.position;
   const newItem = {
     id,
     type,
@@ -7387,33 +7383,38 @@ function saveHistory(id, type, meta, s, e, addedProgress = 0, absolute = false) 
     s,
     e,
     episode_count,
-    progress: currentProgress
+    progress: Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0
   };
+  if (Number.isFinite(position) && position >= 0) newItem.position = position;
 
-  hist = hist.filter(x => x.id !== id || x.type !== type);
-  hist.unshift(newItem);
-  if (hist.length > 15) hist = hist.slice(0, 15);
-
-  localStorage.setItem('aether_v2_history', JSON.stringify(hist));
-  loadHistory();
-  loadWatchlist();
-  document.getElementById('theme-select').value = savedTheme;
-  document.getElementById('style-select').value = savedStyle;
-  syncToServer();
+  localStorage.setItem('aether_v2_history', JSON.stringify([newItem, ...hist.filter(x => x.id !== id || x.type !== type)].slice(0, 15)));
+  if (refresh) {
+    loadHistory();
+    loadWatchlist();
+    syncToServer();
+  }
 }
 
 function loadHistory() {
-  let history = [];
-  try {
-    const value = JSON.parse(localStorage.getItem('aether_v2_history') || '[]');
-    if (Array.isArray(value)) history = value.filter(item => item && item.meta && Number.isInteger(item.id) && ['movie','tv'].includes(item.type));
-  } catch (_) {}
+  const history = readHistory();
   const section = document.getElementById('continue-section');
   section.style.display = history.length ? 'block' : 'none';
   const container = document.getElementById('continue-carousel');
   container.replaceChildren(...history.map(item => {
     const title = (item.meta.title || 'Untitled') + (item.type === 'tv' ? ` (S${item.s} E${item.e})` : '');
     const card = createMediaCard({ id:item.id,title,poster_path:item.meta.poster_path },item.type);
+    card.onclick = () => openMedia(item.id, item.type, item.s ?? null, item.e ?? null);
+    const progress = Number.isFinite(item.progress) ? Math.min(100, Math.max(0, item.progress)) : 0;
+    card.setAttribute('aria-label', `${progress === 100 ? 'Watch again' : 'Continue watching'} ${title}${progress >= 1 ? `, ${Math.floor(progress)}% watched` : ''}`);
+    if (progress > 0) {
+      const track = document.createElement('span');
+      track.className = 'watch-progress';
+      track.setAttribute('aria-hidden', 'true');
+      const fill = document.createElement('span');
+      fill.style.width = progress + '%';
+      track.appendChild(fill);
+      card.querySelector('.card-info').appendChild(track);
+    }
     const remove = document.createElement('button'); remove.className = 'delete-continue';
     remove.style.cssText = `display:${isEditingContinue ? 'block' : 'none'};position:absolute;top:5px;right:5px;background:var(--accent);color:white;width:28px;height:28px;border:0;border-radius:50%;font-size:18px;z-index:20;cursor:pointer`;
     remove.textContent = '×'; remove.setAttribute('aria-label',`Remove ${title} from continue watching`);
@@ -7430,21 +7431,57 @@ function loadHistory() {
 let mediaRequestId = 0;
 let triedPlaybackSources = new Set();
 let playbackContentKey = '';
-let observedProgress = null;
+let pendingWatchProgress = null;
+let lastWatchWriteAt = -Infinity;
+let lastWatchSyncAt = -Infinity;
+let watchProgressDirty = false;
+
+function flushWatchProgress(force = false) {
+  const now = Date.now();
+  if (pendingWatchProgress && (force || now - lastWatchWriteAt >= 5000)) {
+    const { id, type, meta, season, episode, position, progress } = pendingWatchProgress;
+    saveHistory(id, type, meta, season, episode, { position, progress }, false);
+    pendingWatchProgress = null;
+    lastWatchWriteAt = now;
+    watchProgressDirty = true;
+  }
+  if (watchProgressDirty && (force || now - lastWatchSyncAt >= 30000)) {
+    lastWatchSyncAt = now;
+    watchProgressDirty = false;
+    loadHistory();
+    loadWatchlist();
+    syncToServer();
+  }
+}
+
+function recordWatchProgress(position, progress, force = false) {
+  if (!currentMedia) return;
+  pendingWatchProgress = { ...currentMedia, season: currentSeason, episode: currentEp, position, progress };
+  flushWatchProgress(force);
+  if (currentMedia.type === 'tv' && progress !== null) {
+    document.getElementById('next-ep-floating').style.display = progress >= 85 && !isLastEpisode() ? 'inline-flex' : 'none';
+  }
+}
+
 const playbackMonitor = StreamPlayback.createMonitor({
   onState(state, message) {
     if (state === 'ready') document.getElementById('embed-loading').style.display = 'none';
     if (['playing','paused','ended'].includes(state)) updatePlayPauseIcon(state !== 'playing');
     if (state === 'playing' && SOURCES[currentSrc]) localStorage.setItem('aether_v2_last_source', SOURCES[currentSrc].name);
+    if (state === 'paused') flushWatchProgress(true);
+    if (state === 'ended') recordWatchProgress(0, 100, true);
     showPlaybackNotice(message, state === 'unverified' ? skipSource : null);
   },
   onProgress(data) {
-    if (!currentMedia || !Number.isFinite(data.duration) || data.duration <= 0) return;
-    observedProgress = Math.min(100,Math.max(0,data.time / data.duration * 100));
-    if (currentMedia.type === 'tv' && observedProgress >= 85 && !isLastEpisode()) document.getElementById('next-ep-floating').style.display = 'inline-flex';
+    const progress = Number.isFinite(data.duration) && data.duration > 0 ? Math.min(100, data.time / data.duration * 100) : null;
+    recordWatchProgress(progress === 100 ? 0 : data.time, progress, data.type === 'seeked');
+  },
+  onEpisodeChange({ season, episode, internal }) {
+    if (season !== currentSeason || episode !== currentEp) selectEp(episode, season, internal);
   },
   onFailure(reason) {
     if (!document.getElementById('player-overlay').classList.contains('open')) return;
+    flushWatchProgress(true);
     if (!getAutoSkip()) {
       document.getElementById('embed-loading').style.display = 'none';
       showPlaybackNotice(reason, skipSource);
@@ -7454,6 +7491,10 @@ const playbackMonitor = StreamPlayback.createMonitor({
   }
 });
 window.addEventListener('message', event => playbackMonitor.message(event));
+window.addEventListener('pagehide', () => flushWatchProgress(true));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') flushWatchProgress(true);
+});
 
 function showPlaybackNotice(message, action = null) {
   const notice = document.getElementById('playback-status');
@@ -7483,18 +7524,22 @@ function tryNextPlaybackSource(reason) {
   if (button) button.textContent = 'Try again';
 }
 
-let playerOpenTime = 0;
-let nextEpProgressTimer = null;
-const TV_ESTIMATED_SECONDS = 2700; // default 45 min for TV episodes (used when we can't detect actual video progress inside cross-origin iframes)
-
 function buildStreamUrl(srcObj, type, id, s, e) {
   if (!srcObj) return '';
-  if (type === 'movie') return (srcObj.movie || '').replace(/\{id\}/g, id);
-  return (srcObj.tv || '').replace(/\{id\}/g, id).replace(/\{s\}/g, s).replace(/\{e\}/g, e);
+  const url = type === 'movie' ? (srcObj.movie || '').replace(/\{id\}/g, id)
+    : (srcObj.tv || '').replace(/\{id\}/g, id).replace(/\{s\}/g, s).replace(/\{e\}/g, e);
+  if (StreamPlayback.providerFor(url) !== 'cinesrc') return url;
+  const position = findHistoryItem(id, type, s, e)?.position;
+  if (!Number.isFinite(position) || position < 1) return url;
+  const embed = new URL(url);
+  embed.searchParams.set('t', Math.floor(position));
+  embed.searchParams.set('continueprompt', 'false');
+  return embed.href;
 }
 
 async function openMedia(id, type, inS = null, inE = null) {
   const requestId = ++mediaRequestId;
+  flushWatchProgress(true);
   if (currentMode === 'sports') switchMode('home');
   currentSportsGame = null;
   clearTimeout(failoverTimer);
@@ -7503,7 +7548,6 @@ async function openMedia(id, type, inS = null, inE = null) {
   playbackMonitor.stop();
   triedPlaybackSources.clear();
   stopNextEpTracking();
-  playerOpenTime = Date.now();
   document.body.style.overflow = 'hidden'; // prevent background scrolling
   document.getElementById('player-overlay').classList.add('open');
   document.getElementById('side-panel').classList.remove('open');
@@ -7515,20 +7559,11 @@ async function openMedia(id, type, inS = null, inE = null) {
 
 
 
-  let s = inS, e = inE;
-  if (s === null || e === null) {
-    try {
-      const raw = localStorage.getItem('aether_v2_history');
-      if (raw) {
-        const h = JSON.parse(raw);
-        const histItem = h.find(x => x.id === id);
-        if (histItem && type === 'tv') { s = histItem.s || 1; e = histItem.e || 1; }
-      }
-    } catch (err) { }
-    s = s || 1; e = e || 1;
-  }
+  const historyItem = findHistoryItem(id, type);
+  const s = inS ?? (type === 'tv' ? historyItem?.s ?? 1 : 1);
+  const e = inE ?? (type === 'tv' && (inS === null || inS === historyItem?.s) ? historyItem?.e ?? 1 : 1);
 
-  currentMedia = { id, type, meta: { title: `TMDB ID: ${id}`, name: `TMDB ID: ${id}` } };
+  currentMedia = { id, type, meta: historyItem?.meta || { title: `TMDB ID: ${id}` } };
   currentSeason = s; currentEp = e;
   currentSrc = 0;
   if (getRememberSource()) {
@@ -7601,12 +7636,12 @@ function renderPlayerPanel() {
 
 function loadEmbed() {
   playbackMonitor.stop();
+  flushWatchProgress(true);
   clearTimeout(failoverTimer);
   if (SOURCES.length === 0) return alert("No sources available! Check settings.");
   const contentKey = `${currentMedia.type}:${currentMedia.id}:${currentSeason}:${currentEp}`;
   if (contentKey !== playbackContentKey) {
     playbackContentKey = contentKey;
-    observedProgress = null;
     triedPlaybackSources.clear();
   }
   triedPlaybackSources.add(currentSrc);
@@ -7628,7 +7663,7 @@ function loadEmbed() {
   iframe.onload = () => { if (document.getElementById('player-iframe') === iframe) playbackMonitor.loaded(); };
   iframe.onerror = () => { if (document.getElementById('player-iframe') === iframe) playbackMonitor.error(); };
   iframe.src = url;
-  startNextEpTracking();
+  stopNextEpTracking();
 }
 
 function switchSource(idx, automatic = false) {
@@ -7646,18 +7681,22 @@ function skipSource() {
 }
 
 function changeSeason(s) {
-  currentSeason = parseInt(s);
-  currentEp = 1;
-  saveHistory(currentMedia.id, currentMedia.type, currentMedia.meta, currentSeason, currentEp);
-  renderPlayerPanel();
-  loadEmbed();
+  selectEp(1, parseInt(s));
 }
 
-function selectEp(e) {
+function selectEp(e, s = currentSeason, keepFrame = false) {
+  flushWatchProgress(true);
+  currentSeason = s;
   currentEp = e;
-  saveHistory(currentMedia.id, currentMedia.type, currentMedia.meta, currentSeason, e);
+  saveHistory(currentMedia.id, currentMedia.type, currentMedia.meta, s, e);
   renderPlayerPanel();
-  loadEmbed();
+  if (keepFrame) {
+    playbackContentKey = `${currentMedia.type}:${currentMedia.id}:${s}:${e}`;
+    triedPlaybackSources = new Set([currentSrc]);
+    stopNextEpTracking();
+  } else {
+    loadEmbed();
+  }
 }
 
 function prevEpisode() {
@@ -7667,11 +7706,7 @@ function prevEpisode() {
   } else {
     const prevSeason = allSeasons.find(x => x.season_number === currentSeason - 1);
     if (prevSeason) {
-      currentSeason = currentSeason - 1;
-      currentEp = prevSeason.episode_count || 1;
-      saveHistory(currentMedia.id, currentMedia.type, currentMedia.meta, currentSeason, currentEp);
-      renderPlayerPanel();
-      loadEmbed();
+      selectEp(prevSeason.episode_count || 1, currentSeason - 1);
     } else {
       alert("Already at the first episode!");
     }
@@ -7696,6 +7731,7 @@ function nextEpisode() {
 function closePlayer() {
   ++mediaRequestId;
   playbackMonitor.stop();
+  flushWatchProgress(true);
   clearTimeout(failoverTimer);
   showPlaybackNotice('');
   stopNextEpTracking();
@@ -7720,10 +7756,6 @@ function closePlayer() {
   if (currentMode === 'sports') {
     currentSportsGame = null;
     currentSportSrc = 0;
-    playerOpenTime = 0;
-  } else if (playerOpenTime && currentMedia) {
-    saveHistory(currentMedia.id, currentMedia.type, currentMedia.meta, currentSeason, currentEp, observedProgress, true);
-    playerOpenTime = 0;
   }
 
   const currentFs = document.fullscreenElement || document.webkitFullscreenElement || document.msFullscreenElement;
@@ -7735,15 +7767,7 @@ function closePlayer() {
 }
 
 /* ===== NEXT EPISODE AUTO-DETECTION ===== */
-function startNextEpTracking() {
-  stopNextEpTracking();
-}
-
 function stopNextEpTracking() {
-  if (nextEpProgressTimer) {
-    clearInterval(nextEpProgressTimer);
-    nextEpProgressTimer = null;
-  }
   const floatBtn = document.getElementById('next-ep-floating');
   if (floatBtn) floatBtn.style.display = 'none';
 }

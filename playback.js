@@ -78,7 +78,11 @@
     }
     if (!data || typeof data !== 'object') return null;
     if (provider === 'cinesrc' && typeof data.type === 'string' && data.type.startsWith('cinesrc:')) {
-      return { type: data.type.slice(8), time: data.currentTime, duration: data.duration };
+      const type = data.type.slice(8);
+      if (type === 'nextepisode') {
+        return { type, season: data.season, episode: data.episode, internal: data.internalNavigation === true };
+      }
+      return { type, time: data.currentTime, duration: data.duration };
     }
     if (provider === 'moviesapi' && data.source === 'moviesapi-player') {
       return { type: data.event, time: data.currentTime, duration: data.duration };
@@ -138,6 +142,14 @@
       const data = decodeEvent(active.provider, event.data, active.media);
       if (!data) return;
       if (data.type === 'error') { error(); return; }
+      if (data.type === 'nextepisode') {
+        if (active.media.type !== 'tv' || !Number.isInteger(data.season) || data.season < 0 ||
+            !Number.isInteger(data.episode) || data.episode < 1) return;
+        Object.assign(active, { confirmed: false, paused: false, lastTime: null });
+        arm(active.timeout);
+        options.onEpisodeChange?.(data);
+        return;
+      }
       if (data.type === 'pause' || data.type === 'ended') {
         active.paused = true;
         clear();
@@ -148,7 +160,13 @@
         active.paused = false;
         arm(active.confirmed ? Math.max(20000, active.timeout) : active.timeout);
       }
-      if (data.type !== 'timeupdate' || typeof data.time !== 'number' || !Number.isFinite(data.time) || data.time < 0) return;
+      if (!Number.isFinite(data.time) || data.time < 0) return;
+      if (data.type === 'seeked' && active.provider === 'cinesrc') {
+        active.lastTime = data.time;
+        if (active.confirmed) options.onProgress?.(data);
+        return;
+      }
+      if (data.type !== 'timeupdate') return;
       if (active.paused) return;
       const previous = active.lastTime;
       active.lastTime = data.time;

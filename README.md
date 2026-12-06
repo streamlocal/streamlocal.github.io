@@ -11,6 +11,7 @@ A browser interface for discovering movies, TV shows, and live sports. This GitH
 - Movie/show type and year labels, relevant title matching, and explicit load-more results.
 - Username accounts with separate sign-in and create-account forms, password visibility, confirmation, validation, and sync feedback. Existing accounts remain compatible.
 - Favorites, continue watching, configurable movie/TV/sports sources, and profile import/export.
+- Continue Watching shows saved progress and opens the last watched episode. CineSrc resumes at the saved timestamp for that movie or episode.
 - Source fallback with playback monitoring where providers expose compatible events. Loading an iframe alone does not prove playback, and automatic attempts stop after one pass.
 
 ## Files and local preview
@@ -29,7 +30,7 @@ Run all regression checks with Node.js:
 node --test tests/*.test.cjs
 ```
 
-The 35 checks cover account validation and session/error behavior, search ordering and pagination, profile migration, source catalogs, and playback monitoring. Account service tests use mocks; real-account login and full third-party playback are separate live-service checks.
+The 37 checks cover account validation and session and error behavior, search ordering and pagination, profile migration, source catalogs, playback monitoring, and resume behavior. The suite uses mocks for the account service and player events. Real-account login and third-party playback require live checks.
 
 ## Accounts and browser data
 

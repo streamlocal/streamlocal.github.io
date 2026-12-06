@@ -123,6 +123,72 @@ function actualFunction(name) {
   assert.ok(match, name); return match[0];
 }
 
+function watchFixture(type) {
+  const storage = new Map();
+  const events = {};
+  const frame = { contentWindow: {} };
+  let reloads = 0;
+  const context = vm.createContext({
+    URL, StreamPlayback: playback, setTimeout, clearTimeout,
+    currentMedia: { id: 123, type, meta: { title: 'Test title' } }, currentSeason: 2, currentEp: 4, currentSrc: 0,
+    SOURCES: playback.defaults,
+    window: { addEventListener: (event, fn) => { events[event] = fn; } },
+    document: { addEventListener: (event, fn) => { events[event] = fn; }, getElementById: () => ({ style: {} }) },
+    localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, String(value)) },
+    loadHistory() {}, loadWatchlist() {}, syncToServer() {}, updatePlayPauseIcon() {}, renderPlayerPanel() {},
+    isLastEpisode: () => false
+  });
+  const run = code => vm.runInContext(code, context);
+  const monitorSetup = html.slice(html.indexOf('let mediaRequestId = 0;'), html.indexOf('function showPlaybackNotice('));
+  run(['readHistory', 'findHistoryItem', 'saveHistory', 'buildStreamUrl', 'selectEp', 'stopNextEpTracking']
+    .map(actualFunction).join('\n') + '\n' + monitorSetup + '\nfunction showPlaybackNotice() {}');
+  context.loadEmbed = () => reloads++;
+  context.frame = frame;
+  run('playbackMonitor.start({ url: buildStreamUrl(SOURCES[0], currentMedia.type, 123, 2, 4), media: currentMedia, frame, timeout: 0 }); playbackMonitor.loaded()');
+  const send = (type, fields = {}) => events.message({
+    origin: 'https://cinesrc.st', source: frame.contentWindow, data: { type: 'cinesrc:' + type, ...fields }
+  });
+  return {
+    send, run, events, storage,
+    tick: (time) => send('timeupdate', { currentTime: time, duration: 1800 }),
+    history: () => JSON.parse(storage.get('aether_v2_history') || '[]'),
+    embed: (provider = 0, season = 2, episode = 4) => new URL(run(`buildStreamUrl(SOURCES[${provider}], currentMedia.type, 123, ${season}, ${episode})`)),
+    reloads: () => reloads
+  };
+}
+
+test('CineSrc movie positions save during playback, survive page exit, and restore only for CineSrc', () => {
+  const f = watchFixture('movie');
+  f.tick(180); f.tick(181.5);
+  assert.equal(f.history()[0].position, 181.5);
+  f.tick(183.7);
+  f.events.pagehide();
+  assert.equal(f.history()[0].position, 183.7);
+  assert.equal(f.embed().searchParams.get('t'), '183');
+  assert.equal(f.embed().searchParams.get('continueprompt'), 'false');
+  assert.equal(f.embed(1).searchParams.has('t'), false);
+  f.send('pause');
+  f.send('seeked', { currentTime: 60, duration: 1800 });
+  assert.equal(f.embed().searchParams.get('t'), '60');
+  f.send('ended');
+  assert.equal(f.embed().searchParams.has('t'), false);
+});
+
+test('TV resume picks up the exact episode and follows CineSrc’s in-player episode change', () => {
+  const f = watchFixture('tv');
+  f.tick(400); f.tick(401);
+  assert.equal(f.embed().searchParams.get('t'), '401');
+  assert.equal(f.embed(0, 2, 5).searchParams.has('t'), false);
+  f.send('nextepisode', { season: 2, episode: 5, internalNavigation: true });
+  assert.equal(f.reloads(), 0);
+  assert.equal(f.history()[0].e, 5);
+  assert.equal(f.embed(0, 2, 5).searchParams.has('t'), false);
+  f.tick(9); f.tick(10);
+  f.send('pause');
+  assert.equal(f.embed(0, 2, 5).searchParams.get('t'), '10');
+  assert.equal(f.embed().searchParams.has('t'), false);
+});
+
 test('real application migration also handles old cloud sync and exports the updated revision', async () => {
   const storage = new Map([['aether_v4_sources', JSON.stringify(legacy)], ['aether_v2_last_source', 'VidEasy']]);
   const context = vm.createContext({
