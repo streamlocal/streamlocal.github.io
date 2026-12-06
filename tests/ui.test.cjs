@@ -81,12 +81,20 @@ test('closed or replaced title dialogs ignore late metadata and recover from fai
 });
 test('movie and TV favorites with the same numeric ID remain separate',()=>{
   const elements={}; const get=id=>elements[id] ||= element();
-  const context=vm.createContext({watchlist:[{id:1,type:'movie',title:'Movie'}],savedTheme:'light',savedStyle:'modern',document:{getElementById:get},localStorage:{setItem(){}},loadWatchlist(){},syncToServer(){}});
+  const context=vm.createContext({StreamUI:ui,watchlist:[{id:1,type:'movie',title:'Movie'}],document:{getElementById:get},localStorage:{setItem(){}},findHistoryItem(){},updateModalWatchlist(){},loadWatchlist(){},syncToServer(){}});
   vm.runInContext(actual('toggleWatchlist'),context);
   vm.runInContext('toggleWatchlist(1,"tv","Show",null)',context);
   assert.equal(context.watchlist.length,2);
   vm.runInContext('toggleWatchlist(1,"movie","Movie",null)',context);
   assert.equal(context.watchlist.length,1); assert.equal(context.watchlist[0].type,'tv');
+});
+test('an episode ending only finishes a show when its final regular episode is known', () => {
+  const finale = { last_episode_to_air: { season_number: 2, episode_number: 7 } };
+  const played = { position: 0, progress: 100 };
+  assert.equal(ui.watchStatusFromProgress('tv', 2, 7, { ...finale, status: 'Returning Series' }, played), 'watching');
+  assert.equal(ui.watchStatusFromProgress('tv', 2, 6, { ...finale, status: 'Ended' }, played), 'watching');
+  assert.equal(ui.watchStatusFromProgress('tv', 2, 7, { ...finale, status: 'Ended' }, played), 'finished');
+  assert.equal(ui.watchStatusFromProgress('tv', 2, 7, null, { ...played, completed: true }), 'finished');
 });
 test('sports timeouts respect Off and old iframe callbacks cannot advance sources',()=>{
   const elements={}; const get=id=>elements[id] ||= element();

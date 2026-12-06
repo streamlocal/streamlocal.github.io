@@ -47,16 +47,37 @@
   function validURL(value) {
     try { const url = new URL(value); return ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password; } catch (_) { return false; }
   }
+  const watchStatuses = { want: 'Want to Watch', watching: 'Watching', finished: 'Finished' };
+  function watchStatus(item) {
+    return Object.hasOwn(watchStatuses, item.status) ? item.status : 'want';
+  }
+  function watchStatusFromProgress(type, season, episode, meta, playback) {
+    if (!playback) return 'want';
+    const last = meta?.last_episode_to_air;
+    const seriesFinished = ['Ended', 'Canceled'].includes(meta?.status) && season > 0 &&
+      last?.season_number === season && last?.episode_number === episode;
+    if (playback.progress >= 100 && (type === 'movie' || seriesFinished || playback.completed === true)) return 'finished';
+    return playback.position > 0 || playback.progress > 0 ? 'watching' : 'want';
+  }
+  function trackWatchStatus(list, id, type, status) {
+    if (!Array.isArray(list) || status === 'want') return list;
+    const index = list.findIndex(item => item?.id === id && item.type === type);
+    if (index < 0 || list[index].manualStatus || ['finished', status].includes(watchStatus(list[index]))) return list;
+    const next = list.slice();
+    next[index] = { ...next[index], status };
+    return next;
+  }
   function parseProfile(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid profile');
     const result = {};
-    const arrayFields = ['aether_v4_sources', 'aether_v3_sources', 'sl_sources_removed', 'aether_v2_history', 'aether_v2_watchlist', 'streamlocal_sports_sources', 'sl_search_recents'];
+    const arrayFields = ['aether_v4_sources', 'aether_v3_sources', 'sl_sources_removed', 'aether_v2_history', 'aether_v2_watchlist', 'streamlocal_sports_sources', 'sl_sports_favorites', 'sl_search_recents'];
     for (const key of arrayFields) {
       if (data[key] == null) continue;
       const value = typeof data[key] === 'string' ? JSON.parse(data[key]) : data[key];
       if (!Array.isArray(value) || value.length > 1000) throw new Error('Invalid ' + key);
       if (key.endsWith('history') && value.some(item => !item || !Number.isInteger(item.id) || !['movie','tv'].includes(item.type) || !item.meta || typeof item.meta !== 'object')) throw new Error('Invalid history');
       if (key.endsWith('watchlist') && value.some(item => !item || !Number.isInteger(item.id) || !['movie','tv'].includes(item.type) || typeof item.title !== 'string')) throw new Error('Invalid watchlist');
+      if (key === 'sl_sports_favorites' && (value.length > 16 || value.some(item => typeof item !== 'string' || !/^[a-z]+:\d{1,12}$/.test(item)))) throw new Error('Invalid sports favorites');
       if ((key === 'sl_sources_removed' || key === 'sl_search_recents') && value.some(item => typeof item !== 'string')) throw new Error('Invalid list');
       if (key.includes('sources') && key !== 'sl_sources_removed' && value.some(item => !item || typeof item.name !== 'string' || !item.name.trim() || (key === 'streamlocal_sports_sources' ? (item.url !== '' && !validURL(item.url)) : ![item.movie,item.tv].some(validURL)))) throw new Error('Invalid source');
       result[key] = JSON.stringify(value);
@@ -90,5 +111,5 @@
     if (!Object.keys(result).length) throw new Error('No profile settings found');
     return result;
   }
-  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme };
+  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme, watchStatuses, watchStatus, watchStatusFromProgress, trackWatchStatus };
 });

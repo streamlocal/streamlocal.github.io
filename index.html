@@ -4546,8 +4546,9 @@ nav.scrolled {
 </style>
 
   <meta name="description" content="Discover movies, shows, and live sports. Keep your favorites and continue watching with Stream Local.">
-  <link rel="stylesheet" href="appearance.css?v=20261031b">
-  <script src="ui.js?v=20261031b"></script>
+  <link rel="stylesheet" href="appearance.css?v=list-sports-1">
+  <script src="ui.js?v=list-sports-1"></script>
+  <script src="sports.js?v=1"></script>
   <script src="account.js?v=20261031b"></script>
   <script>
     try {
@@ -4580,6 +4581,7 @@ nav.scrolled {
           <div style="display:flex; gap:12px;">
             <button class="btn btn-primary" id="modal-play-btn">▶ Play</button>
             <button class="btn btn-secondary" id="modal-watchlist-btn">➕ Add to List</button>
+            <select class="input-base watchlist-status" id="modal-watchlist-status" aria-label="My List status" hidden></select>
           </div>
         </div>
       </div>
@@ -4792,6 +4794,13 @@ nav.scrolled {
   <div id="view-watchlist" class="view" style="padding-top: 100px;">
     <div class="row">
       <h2 class="row-title">My List</h2>
+      <div class="watchlist-filters" id="watchlist-filters" role="group" aria-label="Filter My List">
+        <button class="btn btn-secondary" type="button" data-filter="all" aria-pressed="true" onclick="filterWatchlist('all')">All</button>
+        <button class="btn btn-secondary" type="button" data-filter="want" aria-pressed="false" onclick="filterWatchlist('want')">Want to Watch</button>
+        <button class="btn btn-secondary" type="button" data-filter="watching" aria-pressed="false" onclick="filterWatchlist('watching')">Watching</button>
+        <button class="btn btn-secondary" type="button" data-filter="finished" aria-pressed="false" onclick="filterWatchlist('finished')">Finished</button>
+      </div>
+      <p id="watchlist-announcement" class="feature-sr-only" role="status"></p>
       <div id="watchlist-grid"
         style="display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; padding-right: 40px;">
       </div>
@@ -4936,8 +4945,8 @@ nav.scrolled {
       <div class="settings-card">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
           <div>
-            <h3 style="margin: 0;">Sports Streaming Sources</h3>
-            <p style="margin: 4px 0 0 0;">Manage your sports stream providers. Uses <code>{game_id}</code> placeholder.</p>
+            <h3 style="margin: 0;">Custom Sports Players</h3>
+            <p style="margin: 4px 0 0 0;">Add a player that accepts an ESPN event ID as <code>{game_id}</code>. Official watch links are in the Sports tab.</p>
           </div>
           <button class="btn btn-secondary" onclick="resetSportsSources()">Reset Defaults</button>
         </div>
@@ -4982,20 +4991,34 @@ nav.scrolled {
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
         <div>
           <h1>Live & Upcoming Games</h1>
-          <p>Free live sports streams</p>
+          <p>Follow teams, check game times, and find the broadcaster.</p>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
-          <span id="sports-refresh-status" style="font-size:13px; color:var(--muted);"></span>
+          <span id="sports-refresh-status" role="status" style="font-size:13px; color:var(--muted);"></span>
+          <a class="btn btn-secondary" href="#sports-sources-heading">Where to Watch</a>
           <button class="btn btn-secondary" onclick="refreshSportsGames()" style="padding:8px 18px; font-size:13px;">🔄 Refresh</button>
         </div>
       </div>
     </div>
+    <section class="sports-league sports-utility" aria-labelledby="sports-favorites-heading">
+      <div class="row-header">
+        <h2 class="row-title" id="sports-favorites-heading">My Teams</h2>
+      </div>
+      <form class="sports-team-form" onsubmit="addSportsFavorite(event)">
+        <select class="input-base" id="sports-team-league" aria-label="League" onchange="renderSportsTeamPicker()"></select>
+        <select class="input-base" id="sports-team-select" aria-label="Team" required></select>
+        <button class="btn btn-secondary" type="submit" id="sports-follow-button">Follow team</button>
+      </form>
+      <div id="sports-favorites-list" class="sports-followed-teams"></div>
+      <p id="sports-favorites-status" role="status" class="sports-context"></p>
+      <div id="sports-favorite-games" class="sports-grid"></div>
+    </section>
     <div id="sports-content"></div>
-
-    <div style="text-align: center; padding: 40px 20px 20px; color: var(--muted); font-size: 12px; opacity: 0.7;">
-      Stream Local Sports — Free live sports streams from around the web.
-      Legal issues should be taken up with the third parties.
-    </div>
+    <section class="sports-league sports-utility" aria-labelledby="sports-sources-heading">
+      <h2 class="row-title" id="sports-sources-heading">Where to Watch</h2>
+      <p class="sports-context">U.S. viewing options. Game availability depends on the broadcaster and your location.</p>
+      <div class="sports-provider-grid" id="sports-provider-grid"></div>
+    </section>
   </div>
 
   <!-- PLAYER OVERLAY -->
@@ -5104,13 +5127,7 @@ const IMG_BG = 'https://image.tmdb.org/t/p/original';
 
 const DEFAULT_SOURCES = StreamPlayback.defaults;
 
-const DEFAULT_SPORTS_SOURCES = [
-  { name: 'SportSRC', url: '' },  // Uses SportSRC API automatically
-  { name: 'StreamEast', url: 'https://newsport-tv.com/stream.html?id={game_id}&autoplay=1' },
-];
-
 let SPORTS_GAMES = [];
-let SPORTS_EMBED_CACHE = {}; // game_id -> embedUrl cache
 
 let SOURCES = [];
 let SPORTS_SOURCES = [];
@@ -5483,7 +5500,8 @@ function getAppData() {
     sources: (() => { try { return JSON.parse(localStorage.getItem('aether_v4_sources')) || []; } catch(e) { return []; } })(),
     sources_revision: Number(localStorage.getItem('sl_sources_revision')) || 0,
     sources_removed: readSourceSetting('sl_sources_removed', []),
-    sports_sources: (() => { try { return JSON.parse(localStorage.getItem('streamlocal_sports_sources')) || []; } catch(e) { return []; } })(),
+    sports_sources: readSourceSetting('streamlocal_sports_sources', []),
+    sports_favorites: readSourceSetting('sl_sports_favorites', []),
     theme: StreamUI.normalizeTheme(localStorage.getItem('aether_v2_theme')),
     style: localStorage.getItem('aether_v2_style') || 'new',
     avatar: localStorage.getItem('sl_avatar') || '',
@@ -5491,15 +5509,24 @@ function getAppData() {
   };
 }
 
-async function syncToServer() {
+let syncQueue = Promise.resolve();
+function syncToServer() {
   if (!supabaseClient || !currentUser) return;
-  try {
-    const { error } = await supabaseClient.from('user_data').upsert(
-      { user_id: currentUser.id, app_data: getAppData(), updated_at: new Date().toISOString() },
-      { onConflict: 'user_id' }
-    );
-    setSyncStatus(error ? '⚠️ Sync failed. Your data is saved on this device.' : '✅ Synced');
-  } catch (_) { setSyncStatus('⚠️ Offline. Your data is saved on this device.'); }
+  const userId = currentUser.id;
+  const data = getAppData();
+  syncQueue = syncQueue.then(async () => {
+    if (userId !== currentUser?.id) return;
+    try {
+      const { error } = await supabaseClient.from('user_data').upsert(
+        { user_id: userId, app_data: data, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id' }
+      );
+      if (userId === currentUser?.id) setSyncStatus(error ? '⚠️ Sync failed. Your data is saved on this device.' : '✅ Synced');
+    } catch (_) {
+      if (userId === currentUser?.id) setSyncStatus('⚠️ Offline. Your data is saved on this device.');
+    }
+  });
+  return syncQueue;
 }
 
 async function loadFromServer() {
@@ -5525,8 +5552,11 @@ async function loadFromServer() {
   if (Array.isArray(d.sources)) {
     persistSourceCatalog(StreamPlayback.migrateSources(d.sources, { revision: d.sources_revision, removed: d.sources_removed || readSourceSetting('sl_sources_removed', []) }));
   }
-  if (d.sports_sources?.length) {
+  if (Array.isArray(d.sports_sources)) {
     localStorage.setItem('streamlocal_sports_sources', JSON.stringify(d.sports_sources));
+  }
+  if (Array.isArray(d.sports_favorites)) {
+    localStorage.setItem('sl_sports_favorites', JSON.stringify(StreamSports.favorites(d.sports_favorites)));
   }
   if (['dark','light','chill'].includes(d.theme)) {
     d.theme = StreamUI.normalizeTheme(d.theme);
@@ -5553,6 +5583,10 @@ async function loadFromServer() {
   renderSportsSourceSettings();
   loadHistory();
   loadWatchlist();
+  if (d.sports_favorites && currentMode === 'sports') {
+    renderSportsTeamPicker();
+    refreshFavoriteGames();
+  }
   updateProfileButton();
   return true;
 }
@@ -5885,15 +5919,14 @@ function resetSources() {
 
 /* ===== SPORTS SOURCES MANAGEMENT ===== */
 function loadSportsSources() {
-  const stored = localStorage.getItem('streamlocal_sports_sources');
-  if (stored) {
-    try { SPORTS_SOURCES = JSON.parse(stored); } catch (e) { SPORTS_SOURCES = [...DEFAULT_SPORTS_SOURCES]; }
-  } else {
-    SPORTS_SOURCES = [...DEFAULT_SPORTS_SOURCES];
+  const stored = readSourceSetting('streamlocal_sports_sources', []);
+  SPORTS_SOURCES = Array.isArray(stored) ? stored.filter(source => {
+    if (!source || typeof source.name !== 'string' || !StreamUI.validURL(source.url)) return false;
+    return new URL(source.url).hostname !== 'newsport-tv.com';
+  }) : [];
+  if (Array.isArray(stored) && stored.length !== SPORTS_SOURCES.length) {
+    localStorage.setItem('streamlocal_sports_sources', JSON.stringify(SPORTS_SOURCES));
   }
-  if (!Array.isArray(SPORTS_SOURCES)) SPORTS_SOURCES = [];
-  SPORTS_SOURCES = SPORTS_SOURCES.filter(source => source && typeof source.name === 'string' && (source.url === '' || StreamUI.validURL(source.url)));
-  if (!SPORTS_SOURCES.length) SPORTS_SOURCES = DEFAULT_SPORTS_SOURCES.map(source => ({...source}));
 }
 
 function saveSportsSources() {
@@ -5916,7 +5949,6 @@ function addSportsSource() {
 
 function deleteSportsSource(index) {
   SPORTS_SOURCES.splice(index, 1);
-  if (SPORTS_SOURCES.length === 0) SPORTS_SOURCES = [...DEFAULT_SPORTS_SOURCES];
   saveSportsSources();
   renderSportsSourceSettings();
 }
@@ -5931,7 +5963,7 @@ function moveSportsSource(index, direction) {
 }
 
 function resetSportsSources() {
-  SPORTS_SOURCES = [...DEFAULT_SPORTS_SOURCES];
+  SPORTS_SOURCES = [];
   saveSportsSources();
   renderSportsSourceSettings();
 }
@@ -5939,7 +5971,7 @@ function resetSportsSources() {
 function renderSportsSourceSettings() {
   const list = document.getElementById('sports-source-list-ui');
   if (!list) return;
-  list.innerHTML = SPORTS_SOURCES.map((src, i) => `
+  list.innerHTML = SPORTS_SOURCES.length ? SPORTS_SOURCES.map((src, i) => `
     <div class="source-item">
       <div><strong>${StreamUI.escapeHTML(src.name)}</strong></div>
       <div style="display:flex; gap: 12px; align-items:center;">
@@ -5948,7 +5980,7 @@ function renderSportsSourceSettings() {
         <button class="del-btn" onclick="deleteSportsSource(${i})">X</button>
       </div>
     </div>
-  `).join('');
+  `).join('') : '<p class="sports-context">No custom players added.</p>';
 }
 
 /* ===== PERSONALIZATION SETTINGS ===== */
@@ -6069,136 +6101,135 @@ function dismissAndGoSports() {
   setTimeout(() => toggleSportsMode(), 350);
 }
 
-/* ===== SPORTS API (SportSRC) ===== */
-const SPORTSRC_API = 'https://api.sportsrc.org/';
+/* ===== SPORTS SCHEDULE ===== */
+const favoriteSchedule = new Map();
+let latestFavoriteRefresh = 0;
+let favoriteScheduleLoading = false;
+let favoriteScheduleIncomplete = false;
+let teamDirectory = {};
+let teamDirectoryPromise;
 
-// Map SportSRC categories to display leagues
-const SPORTSRC_CATEGORIES = [
-  { cat: 'football', league: 'Soccer' },
-  { cat: 'basketball', league: 'NBA' },
-  { cat: 'nfl', league: 'NFL' },
-  { cat: 'mma', league: 'UFC' },
-  { cat: 'hockey', league: 'NHL' },
-  { cat: 'baseball', league: 'MLB' },
-];
-
-function loadSportsGames() {
-  // No localStorage — always fetch fresh from SportSRC
-  SPORTS_GAMES = [];
+function readSportsFavorites() {
+  return StreamSports.favorites(readSourceSetting('sl_sports_favorites', []));
 }
 
-function saveSportsGames() {
-  // Not needed — data is live from API
+function sportsGameTime(game) {
+  if (game.status === 'live') return game.timeNote || 'Live now';
+  if (game.status === 'final') return game.timeNote || 'Final';
+  return new Date(game.sortTime).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/* ===== FETCH LIVE GAMES FROM SPORTSRC ===== */
+function combinedSportsGames() {
+  const events = new Map(favoriteSchedule);
+  SPORTS_GAMES.forEach(game => events.set(game.game_id, game));
+  return [...events.values()];
+}
+
 async function fetchLiveSportsGames() {
-  const allGames = [];
-  let successfulCategories = 0;
-  const fetchPromises = SPORTSRC_CATEGORIES.map(async ({ cat, league }) => {
-    try {
-      const resp = await fetch(`${SPORTSRC_API}?data=matches&category=${cat}`, { signal: AbortSignal.timeout(10000) });
-      if (!resp.ok) return;
-      const json = await resp.json();
-      if (!json.success || !Array.isArray(json.data)) return;
-      successfulCategories++;
-      json.data.forEach(match => {
-        const now = Date.now();
-        const rawTime = Number(match.date);
-        const matchTime = Number.isFinite(rawTime) && rawTime > 0 ? (rawTime < 1e12 ? rawTime * 1000 : rawTime) : (Date.parse(match.date) || 0);
-        const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
-        // "Live" = started within last 4 hours OR starting within next 1 hour
-        const isLive = matchTime <= now && matchTime > now - FOUR_HOURS_MS;
-        const isUpcoming = matchTime > now;
-
-        // Format time nicely
-        let timeStr = '';
-        if (isLive) {
-          timeStr = '🔴 LIVE';
-        } else if (matchTime) {
-          const d = new Date(matchTime);
-          const now2 = new Date();
-          const isToday = d.toDateString() === now2.toDateString();
-          const isTomorrow = new Date(now2.getTime() + 86400000).toDateString() === d.toDateString();
-          if (isToday) timeStr = `Today ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`;
-          else if (isTomorrow) timeStr = `Tomorrow ${d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`;
-          else timeStr = d.toLocaleDateString([], {month:'short', day:'numeric'}) + ' ' + d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
-        }
-
-        allGames.push({
-          src: 'sportsrc',
-          league: league,
-          category: cat,
-          game_id: String(match.id),
-          home: match.teams?.home?.name || match.title?.split(' vs ')[0] || 'Team',
-          away: match.teams?.away?.name || match.title?.split(' vs ')[1] || '',
-          status: isLive ? 'live' : isUpcoming ? 'upcoming' : 'final',
-          time: timeStr,
-          sortTime: matchTime,
-          poster: match.poster || '',
-        });
-      });
-    } catch (err) {}
-  });
-
-  await Promise.allSettled(fetchPromises);
-
-  // Sort: live first, then by sortTime ascending
-  allGames.sort((a, b) => {
-    if (a.status === 'live' && b.status !== 'live') return -1;
-    if (a.status !== 'live' && b.status === 'live') return 1;
-    if (a.status === 'live' && b.status === 'live') return (a.sortTime || 0) - (b.sortTime || 0);
-    return (a.sortTime || 0) - (b.sortTime || 0);
-  });
-
-  sportsFetchFailed = successfulCategories === 0;
-  if (successfulCategories) { SPORTS_GAMES = allGames; return allGames; }
-  return null;
+  const entries = Object.keys(StreamSports.leagues);
+  const results = await Promise.allSettled(entries.map(league => StreamSports.loadGames(league)));
+  const failed = new Set(entries.filter((league, index) => results[index].status === 'rejected'));
+  SPORTS_GAMES = [
+    ...SPORTS_GAMES.filter(game => failed.has(game.leagueId)),
+    ...results.flatMap(result => result.status === 'fulfilled' ? result.value : []),
+  ].sort((a, b) => a.sortTime - b.sortTime);
+  sportsFetchFailed = failed.size === entries.length;
+  return failed.size;
 }
 
-/* ===== FETCH EMBED URL FROM SPORTSRC ===== */
-async function fetchSportSRCEmbed(gameId, category) {
-  const cacheKey = `${category}:${gameId}`;
-  if (SPORTS_EMBED_CACHE[cacheKey]) return SPORTS_EMBED_CACHE[cacheKey];
-
-  try {
-    const resp = await fetch(`${SPORTSRC_API}?data=detail&category=${category}&id=${encodeURIComponent(gameId)}`, {
-      signal: AbortSignal.timeout(8000)
-    });
-    if (!resp.ok) return null;
-    const json = await resp.json();
-    if (!json.success || !json.data?.sources?.length) return null;
-
-    // Pick the first HD source
-    const src = json.data.sources.find(s => s.hd) || json.data.sources[0];
-    if (src?.embedUrl && StreamUI.validURL(src.embedUrl)) {
-      SPORTS_EMBED_CACHE[cacheKey] = src.embedUrl;
-      return src.embedUrl;
-    }
-    return null;
-  } catch (err) {
-    return null;
-  }
+function initSportsTeamPicker() {
+  if (teamDirectoryPromise) return teamDirectoryPromise;
+  teamDirectoryPromise = fetch('sports-teams.json?v=1', { signal: AbortSignal.timeout(8500) }).then(response => {
+    if (!response.ok) throw new Error('Team directory unavailable');
+    return response.json();
+  }).then(directory => {
+    teamDirectory = directory;
+    document.getElementById('sports-team-league').replaceChildren(...Object.keys(StreamSports.leagues)
+      .filter(key => directory[key]).map(key => new Option(StreamSports.leagues[key].name, key)));
+    renderSportsTeamPicker();
+    renderSportsFavorites();
+  }).catch(() => {
+    teamDirectoryPromise = null;
+    document.getElementById('sports-team-select').replaceChildren(new Option('Team directory unavailable', ''));
+    document.getElementById('sports-follow-button').disabled = true;
+  });
+  return teamDirectoryPromise;
 }
 
-async function refreshSportsGames() {
-  const statusEl = document.getElementById('sports-refresh-status');
-  if (statusEl) statusEl.textContent = 'Refreshing...';
+function renderSportsTeamPicker() {
+  const league = document.getElementById('sports-team-league').value;
+  const teams = Object.entries(teamDirectory[league] || {}).sort((a, b) => a[1].localeCompare(b[1]));
+  const followed = new Set(readSportsFavorites());
+  const select = document.getElementById('sports-team-select');
+  const lastTeam = select.value;
+  const options = teams.filter(([id]) => !followed.has(league + ':' + id));
+  select.replaceChildren(new Option(options.length ? 'Choose a team' : 'No more teams', ''),
+    ...options.map(([id, name]) => new Option(name, id)));
+  if (options.some(([id]) => id === lastTeam)) select.value = lastTeam;
+  document.getElementById('sports-follow-button').disabled = !options.length || followed.size >= 16;
+}
 
-  const games = await fetchLiveSportsGames();
-  const liveCount = SPORTS_GAMES.filter(g => g.status === 'live').length;
+function addSportsFavorite(event) {
+  event.preventDefault();
+  const league = document.getElementById('sports-team-league').value;
+  const id = document.getElementById('sports-team-select').value;
+  if (!teamDirectory[league]?.[id]) return;
+  saveSportsFavorites([...readSportsFavorites(), league + ':' + id]);
+}
 
-  if (statusEl) {
-    if (games) {
-      statusEl.textContent = `📡 ${games.length} games (${liveCount} live)`;
-      setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 4000);
-    } else {
-      statusEl.textContent = '⚠️ Could not load — try again';
-      setTimeout(() => { if (statusEl) statusEl.textContent = ''; }, 4000);
-    }
+function saveSportsFavorites(keys) {
+  localStorage.setItem('sl_sports_favorites', JSON.stringify(StreamSports.favorites(keys)));
+  renderSportsTeamPicker();
+  refreshFavoriteGames();
+  syncToServer();
+}
+
+async function refreshFavoriteGames() {
+  const request = ++latestFavoriteRefresh;
+  const keys = readSportsFavorites();
+  favoriteScheduleLoading = !!keys.length;
+  favoriteScheduleIncomplete = false;
+  renderSportsFavorites();
+  const results = await Promise.allSettled(keys.map(key => StreamSports.loadGames(...key.split(':'))));
+  if (request !== latestFavoriteRefresh) return;
+  favoriteSchedule.clear();
+  for (const result of results) {
+    if (result.status !== 'fulfilled') continue;
+    for (const game of result.value) favoriteSchedule.set(game.game_id, game);
   }
+  favoriteScheduleLoading = false;
+  favoriteScheduleIncomplete = results.some(result => result.status === 'rejected');
+  renderSportsFavorites();
+}
 
-  if (currentMode === 'sports') renderSportsView();
+function renderSportsFavorites() {
+  const keys = readSportsFavorites();
+  const list = document.getElementById('sports-favorites-list');
+  list.replaceChildren(...keys.map(key => {
+    const [league, id] = key.split(':');
+    const name = teamDirectory[league]?.[id] || StreamSports.leagues[league].name + ' team';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn btn-secondary';
+    button.textContent = name + ' ×';
+    button.setAttribute('aria-label', 'Unfollow ' + name);
+    button.onclick = () => { saveSportsFavorites(readSportsFavorites().filter(team => key !== team)); document.getElementById('sports-team-select').focus(); };
+    return button;
+  }));
+  const scheduled = combinedSportsGames().filter(game => game.status !== 'final').sort((a, b) => a.sortTime - b.sortTime);
+  const next = new Map();
+  for (const key of keys) {
+    for (const game of scheduled.filter(event => event.teamKeys.includes(key)).slice(0, 2)) next.set(game.game_id, game);
+  }
+  document.getElementById('sports-favorite-games').innerHTML = [...next.values()].sort((a, b) => a.sortTime - b.sortTime).map(renderSportGameCard).join('');
+  document.getElementById('sports-favorites-status').textContent = !keys.length ? 'Follow a team to pin its next games here.'
+    : favoriteScheduleLoading ? 'Checking your team schedules…'
+    : favoriteScheduleIncomplete ? 'Some team schedules are unavailable. Refresh to check again.'
+    : next.size ? '' : 'No upcoming games listed for your teams.';
+}
+
+function refreshSportsGames() {
+  loadSports(true);
 }
 
 /* ===== MODE SWITCHING ===== */
@@ -6244,8 +6275,7 @@ function openSportsGame(gameId) {
   flushWatchProgress(true);
   clearTimeout(failoverTimer);
   showPlaybackNotice('');
-  const requestId = mediaRequestId;
-  const game = SPORTS_GAMES.find(g => String(g.game_id) === String(gameId));
+  const game = combinedSportsGames().find(g => g.game_id === gameId);
   if (!game) return alert("Game not found.");
 
   stopNextEpTracking();
@@ -6271,23 +6301,7 @@ function openSportsGame(gameId) {
 
   renderSportsPlayerPanel();
 
-  // Try SportSRC embed first
-  if (game.src === 'sportsrc' && game.category) {
-    document.getElementById('embed-status').textContent = 'Fetching stream...';
-    fetchSportSRCEmbed(game.game_id, game.category).then(embedUrl => {
-      if (requestId !== mediaRequestId || currentSportsGame !== game || !overlay.classList.contains('open')) return;
-      if (embedUrl) {
-        currentSportsGame._embedUrl = embedUrl;
-        loadSportsEmbedDirect(embedUrl);
-      } else {
-        // Fallback to manual sources
-        currentSportsGame._embedUrl = null;
-        loadSportsEmbed();
-      }
-    });
-  } else {
-    loadSportsEmbed();
-  }
+  loadSportsEmbed();
 }
 
 function renderSportsPlayerPanel() {
@@ -6344,11 +6358,6 @@ function loadSportsFrame(url, name, fallback) {
   if (getAutoSkip() && timeout > 0) failoverTimer = setTimeout(failed,timeout);
 }
 
-function loadSportsEmbedDirect(embedUrl) {
-  if (!StreamUI.validURL(embedUrl)) return loadSportsEmbed();
-  loadSportsFrame(embedUrl,'SportSRC',false);
-}
-
 function loadSportsEmbed() {
   const fallbacks = SPORTS_SOURCES.filter(s => StreamUI.validURL(s.url));
   if (!fallbacks.length) {
@@ -6359,7 +6368,7 @@ function loadSportsEmbed() {
   currentSportSrc = Math.min(currentSportSrc,fallbacks.length - 1);
   triedSportsSources.add(currentSportSrc);
   const src = fallbacks[currentSportSrc];
-  const url = src.url.replace(/\{game_id\}/g, encodeURIComponent(currentSportsGame.game_id));
+  const url = src.url.replace(/\{game_id\}/g, encodeURIComponent(currentSportsGame.sourceId));
   loadSportsFrame(url,src.name,true);
 }
 
@@ -6381,7 +6390,7 @@ function skipSportsSource() {
 
 /* ===== PROFILE EXPORT / IMPORT ===== */
 function exportProfile() {
-  const keys = ['tmdb_key','aether_v4_sources','sl_sources_revision','sl_sources_removed','aether_v2_history','aether_v2_watchlist','aether_v2_last_source','streamlocal_sports_sources','aether_v2_theme','aether_v2_style','sl_avatar','sl_search_recents','sl_remember_source','sl_auto_skip','sl_skip_timeout'];
+  const keys = ['tmdb_key','aether_v4_sources','sl_sources_revision','sl_sources_removed','aether_v2_history','aether_v2_watchlist','aether_v2_last_source','streamlocal_sports_sources','sl_sports_favorites','aether_v2_theme','aether_v2_style','sl_avatar','sl_search_recents','sl_remember_source','sl_auto_skip','sl_skip_timeout'];
   const data = { profile_version: 2 };
   keys.forEach(key => { const value = localStorage.getItem(key); if (value !== null) data[key] = value; });
   const url = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
@@ -6714,8 +6723,8 @@ window.browseCategory = function(category, extra) {
 /* ===== SPORTS SEARCH ===== */
 function doSportsSearch(q) {
   const query = q.toLowerCase();
-  const results = SPORTS_GAMES.filter(game=>[game.home,game.away,game.league].some(value=>String(value || '').toLowerCase().includes(query))).slice(0,8);
-  renderSearchSuggestions(results.length ? 'Matching games' : 'No matching games',results.map(game=>({title:game.away ? `${game.away} vs ${game.home}` : game.home,meta:`${game.league} · ${game.status === 'live' ? 'Live now' : game.time}`,icon:'◉',action:()=>openSportsGame(game.game_id)})));
+  const results = combinedSportsGames().filter(game => [game.home,game.away,game.league].some(value => value.toLowerCase().includes(query))).slice(0,8);
+  renderSearchSuggestions(results.length ? 'Matching games' : 'No matching games',results.map(game => ({ title: game.away ? `${game.away} vs ${game.home}` : game.home, meta: `${game.league} · ${sportsGameTime(game)}`, icon: '◉', action: () => showSportsGameOptions(game) })));
 }
 
 function doSportsFullSearch(q) {
@@ -6750,6 +6759,16 @@ function doSportsFullSearch(q) {
       }
     }
   }, 300);
+}
+
+function showSportsGameOptions(game) {
+  const cards = [...document.querySelectorAll('.sports-card')];
+  const card = cards.find(item => item.dataset.gameId === game.game_id);
+  if (!card) { if (game.link) window.open(game.link, '_blank', 'noopener'); return; }
+  const options = card.querySelector('details');
+  options.open = true;
+  card.scrollIntoView({ block: 'center' });
+  options.querySelector('summary').focus();
 }
 
 </script>
@@ -6928,13 +6947,23 @@ let sportsFetchFailed = false;
 let sportsLoading = false;
 
 function loadSports(forceFetch = false) {
+  initSportsTeamPicker();
+  renderSportsProviders();
   if (sportsLoading) return;
   const now = Date.now();
   if (forceFetch || !sportsLastFetched || now - sportsLastFetched > 300000) {
     sportsLoading = true;
+    const status = document.getElementById('sports-refresh-status');
+    status.textContent = 'Checking schedules…';
     if (!SPORTS_GAMES.length) document.getElementById('sports-content').innerHTML = '<div class="catalog-message" style="margin:24px;" role="status">Loading the schedule…</div>';
-    fetchLiveSportsGames().then(() => { sportsLastFetched = Date.now(); }).finally(() => { sportsLoading = false; renderSportsView(); });
-  } else renderSportsView();
+    const pinned = refreshFavoriteGames();
+    fetchLiveSportsGames().then(failed => {
+      if (!sportsFetchFailed) sportsLastFetched = Date.now();
+      status.textContent = sportsFetchFailed ? 'Schedule unavailable' : failed ? 'Some schedules unavailable' : '';
+      renderSportsView();
+      return pinned;
+    }).finally(() => { sportsLoading = false; renderSportsFavorites(); });
+  } else { renderSportsView(); renderSportsFavorites(); }
 }
 
 function renderSportsView() {
@@ -6942,7 +6971,9 @@ function renderSportsView() {
   if (!container) return;
 
   const liveGames = SPORTS_GAMES.filter(g => g.status === 'live');
-  const upcomingGames = SPORTS_GAMES.filter(g => g.status !== 'live');
+  const upcomingGames = SPORTS_GAMES.filter(g => g.status === 'upcoming');
+  const today = new Date().toDateString();
+  const recentGames = SPORTS_GAMES.filter(g => g.status === 'final' && new Date(g.sortTime).toDateString() === today);
 
   const leagues = {};
   upcomingGames.forEach(game => {
@@ -6984,13 +7015,15 @@ function renderSportsView() {
     `;
   }).join('');
 
-  if (SPORTS_GAMES.length === 0) {
-    const liveCount = SPORTS_GAMES.filter(g => g.status === 'live').length;
+  if (recentGames.length) {
+    html += `<div class="sports-league"><h2 class="row-title">Today's Results</h2><div class="sports-grid">${recentGames.map(renderSportGameCard).join('')}</div></div>`;
+  }
+  if (!html) {
     html = `
       <div style="text-align:center; padding:60px 20px; color:var(--muted);">
         <div style="font-size:48px; margin-bottom:16px;">🏟️</div>
         <h3 style="margin-bottom:8px;">${sportsFetchFailed ? 'The sports schedule is unavailable' : 'No games scheduled right now'}</h3>
-        <p style="font-size:14px;">Click <strong>Refresh</strong> to check again or try a different source in Settings.</p>
+        <p style="font-size:14px;">Refresh to check again. You can still browse the viewing options below.</p>
       </div>
     `;
   }
@@ -7007,31 +7040,44 @@ function renderSportsView() {
         ? `🔴 ${liveCount} Game${liveCount > 1 ? 's' : ''} Live Now`
         : 'Live & Upcoming Games';
     }
-    if (subtitleEl) subtitleEl.textContent = `${SPORTS_GAMES.length} games loaded`;
+    if (subtitleEl) subtitleEl.textContent = 'Follow teams, check game times, and find the broadcaster.';
   }
+}
+
+function renderSportsProviders() {
+  const grid = document.getElementById('sports-provider-grid');
+  if (grid.childElementCount) return;
+  grid.innerHTML = Object.values(StreamSports.providers).map(provider => `
+    <a class="sports-provider" href="${provider.url}" target="_blank" rel="noopener noreferrer">
+      <strong>${StreamUI.escapeHTML(provider.name)} <span aria-hidden="true">↗</span></strong>
+      <small>${StreamUI.escapeHTML(provider.access)}</small>
+      <span>${StreamUI.escapeHTML(provider.description)}</span>
+    </a>`).join('');
 }
 
 function renderSportGameCard(game, index) {
   const statusLabel = game.status === 'live' ? 'LIVE'
     : game.status === 'upcoming' ? 'UPCOMING' : 'FINAL';
   const statusClass = game.status;
-  const scoreDisplay = game.score || '';
-  const timeDisplay = game.time;
+  const scoreDisplay = game.status === 'upcoming' ? [] : game.score;
+  const timeDisplay = sportsGameTime(game);
+  const options = StreamSports.watchOptions(game);
+  const esc = StreamUI.escapeHTML;
 
   // Build teams HTML — if away is empty (UFC events etc), use single team display
   const hasAway = game.away && game.away.trim() !== '';
   const teamsHtml = hasAway ? `
     <div class="sports-team away">${StreamUI.escapeHTML(game.away)}</div>
-    <div class="sports-score">${scoreDisplay.split('-')[0] || ''}</div>
+    ${scoreDisplay[0] ? `<div class="sports-score">${esc(scoreDisplay[0])}</div>` : ''}
     <div class="sports-vs">vs</div>
-    <div class="sports-score">${scoreDisplay.split('-')[1] || ''}</div>
+    ${scoreDisplay[1] ? `<div class="sports-score">${esc(scoreDisplay[1])}</div>` : ''}
     <div class="sports-team">${StreamUI.escapeHTML(game.home)}</div>
   ` : `
     <div class="sports-team" style="flex: 0 1 auto;">${StreamUI.escapeHTML(game.home)}</div>
   `;
 
   return `
-    <div class="sports-card" data-game-id="${StreamUI.escapeHTML(game.game_id)}" onclick="openSportsGame(this.dataset.gameId)" style="--card-index: ${index};">
+    <article class="sports-card" data-game-id="${esc(game.game_id)}" style="--card-index: ${index};">
       <div class="sports-card-inner">
         <div class="sports-badge ${statusClass}">${statusLabel}</div>
         <div class="sports-teams">${teamsHtml}</div>
@@ -7039,44 +7085,102 @@ function renderSportGameCard(game, index) {
           <span class="sports-league-label">${StreamUI.escapeHTML(game.league)}</span>
           <span class="sports-time">${StreamUI.escapeHTML(timeDisplay)}</span>
         </div>
-        <div class="sports-watch-btn">
-          ${game.status === 'live' ? '▶' : game.status === 'upcoming' ? '⏰' : '📺'} Watch ${game.status === 'live' ? 'Live' : game.status === 'upcoming' ? 'When Live' : 'Replay'}
-        </div>
+        <p class="sports-context sports-networks">${esc(game.networks.join(' · ') || 'Broadcast listing unavailable')}</p>
+        <details class="sports-watch-options">
+          <summary>${game.status === 'final' ? 'Game details' : 'Watch options'}</summary>
+          ${game.status === 'final' ? '' : options.map(provider => `<a href="${provider.url}" target="_blank" rel="noopener noreferrer">${esc(provider.name)} <small>${esc(provider.access)}</small></a>`).join('')}
+          ${game.link ? `<a href="${esc(game.link)}" target="_blank" rel="noopener noreferrer">ESPN game details</a>` : ''}
+          ${game.status === 'final' || !SPORTS_SOURCES.length ? '' : '<button type="button" onclick="openSportsGame(this.closest(\'.sports-card\').dataset.gameId)">Open custom player</button>'}
+          ${game.link || options.length || SPORTS_SOURCES.length ? '' : '<p class="sports-context">Check the viewing links below for this league.</p>'}
+        </details>
       </div>
-    </div>
+    </article>
   `;
 }
 
 /* ===== WATCHLIST ===== */
 let watchlist = [];
+let watchlistFilter = 'all';
+function filterWatchlist(filter) {
+  watchlistFilter = filter;
+  document.querySelectorAll('#watchlist-filters button').forEach(button => button.setAttribute('aria-pressed', button.dataset.filter === filter));
+  loadWatchlist();
+}
+
+function populateWatchStatus(select, item) {
+  const status = StreamUI.watchStatus(item);
+  select.replaceChildren(new Option('Automatic · ' + StreamUI.watchStatuses[status], 'auto'),
+    ...Object.entries(StreamUI.watchStatuses).map(([key, label]) => new Option(label, key)));
+  select.value = item.manualStatus ? status : 'auto';
+  select.onchange = () => setWatchStatus(item, select.value, select.id);
+}
+
+function setWatchStatus(item, status, controlId) {
+  const index = watchlist.findIndex(saved => saved.id === item.id && saved.type === item.type);
+  if (index < 0 || (status !== 'auto' && !Object.hasOwn(StreamUI.watchStatuses, status))) return;
+  const history = findHistoryItem(item.id, item.type);
+  const automatic = StreamUI.watchStatusFromProgress(item.type, history?.s, history?.e, null, history);
+  watchlist[index] = { ...watchlist[index], status: status === 'auto' ? automatic : status, manualStatus: status !== 'auto' };
+  localStorage.setItem('aether_v2_watchlist', JSON.stringify(watchlist));
+  loadWatchlist();
+  updateModalWatchlist(item.id, item.type);
+  document.getElementById('watchlist-announcement').textContent = item.title + ' is in ' + StreamUI.watchStatuses[watchlist[index].status] + '.';
+  (document.getElementById(controlId) || document.querySelector('#watchlist-filters [aria-pressed="true"]'))?.focus();
+  syncToServer();
+}
+
+function updateModalWatchlist(id, type) {
+  const item = watchlist.find(saved => saved.id === id && saved.type === type);
+  document.getElementById('modal-watchlist-btn').textContent = item ? 'Remove from List' : 'Add to List';
+  const select = document.getElementById('modal-watchlist-status');
+  select.hidden = !item;
+  if (item) populateWatchStatus(select, item);
+}
+
 function loadWatchlist() {
   try {
     const value = JSON.parse(localStorage.getItem('aether_v2_watchlist') || '[]');
     watchlist = Array.isArray(value) ? value.filter(item => item && Number.isInteger(item.id) && ['movie','tv'].includes(item.type)) : [];
   } catch (_) { watchlist = []; }
   const grid = document.getElementById('watchlist-grid');
-  grid.replaceChildren(...watchlist.map(item => {
+  const history = readHistory();
+  watchlist = watchlist.map(item => {
+    if (Object.hasOwn(StreamUI.watchStatuses, item.status)) return item;
+    const previous = history.find(entry => entry.id === item.id && entry.type === item.type);
+    return { ...item, status: StreamUI.watchStatusFromProgress(item.type, previous?.s, previous?.e, null, previous) };
+  });
+  const visible = watchlist.filter(item => watchlistFilter === 'all' || StreamUI.watchStatus(item) === watchlistFilter);
+  grid.replaceChildren(...visible.map(item => {
     const card = createMediaCard({ id:item.id,title:item.title,poster_path:item.poster },item.type);
     card.style.flex = 'none'; card.style.minWidth = '0';
     card.querySelector('.card-info').style.opacity = '1';
-    return card;
+    const wrapper = document.createElement('div');
+    wrapper.className = 'watchlist-item';
+    const select = document.createElement('select');
+    select.className = 'input-base watchlist-status';
+    select.id = 'watchlist-status-' + item.type + '-' + item.id;
+    select.setAttribute('aria-label', 'My List status for ' + (item.title || 'untitled'));
+    populateWatchStatus(select, item);
+    wrapper.append(card, select);
+    return wrapper;
   }));
-  document.getElementById('watchlist-empty').style.display = watchlist.length ? 'none' : 'block';
+  const empty = document.getElementById('watchlist-empty');
+  empty.style.display = visible.length ? 'none' : 'block';
+  empty.textContent = watchlistFilter === 'all' ? 'Open a movie or show and choose “Add to List” to save it.' : 'No titles in ' + StreamUI.watchStatuses[watchlistFilter] + '.';
 }
 
 function toggleWatchlist(id, type, title, poster) {
   const idx = watchlist.findIndex(x => x.id === id && x.type === type);
   if (idx !== -1) {
     watchlist.splice(idx, 1);
-    document.getElementById('modal-watchlist-btn').innerHTML = '➕ Add to List';
   } else {
-    watchlist.unshift({ id, type, title, poster });
-    document.getElementById('modal-watchlist-btn').innerHTML = '➖ Remove from List';
+    const history = findHistoryItem(id, type);
+    const status = StreamUI.watchStatusFromProgress(type, history?.s, history?.e, null, history);
+    watchlist.unshift({ id, type, title, poster, status });
   }
   localStorage.setItem('aether_v2_watchlist', JSON.stringify(watchlist));
   loadWatchlist();
-  document.getElementById('theme-select').value = savedTheme;
-  document.getElementById('style-select').value = savedStyle;
+  updateModalWatchlist(id, type);
   syncToServer();
 }
 
@@ -7091,6 +7195,7 @@ async function showDetails(id, type) {
   document.getElementById('modal-play-btn').textContent = '▶ Play';
   document.getElementById('modal-watchlist-btn').disabled = true;
   document.getElementById('modal-watchlist-btn').style.display = '';
+  document.getElementById('modal-watchlist-status').hidden = true;
   document.getElementById('modal-episodes-section').style.display = 'none';
   document.getElementById('modal-rating').style.display = 'none';
   document.getElementById('modal-content-rating').style.display = 'none';
@@ -7167,8 +7272,7 @@ async function showDetails(id, type) {
   playBtn.onclick = () => { closeDetails(); openMedia(id, type); };
 
   const watchBtn = document.getElementById('modal-watchlist-btn');
-  const inList = watchlist.find(x => x.id === id && x.type === type);
-  watchBtn.innerHTML = inList ? '➖ Remove from List' : '➕ Add to List';
+  updateModalWatchlist(id, type);
   watchBtn.onclick = () => toggleWatchlist(id, type, title, d.poster_path);
 
   if (d.credits && d.credits.cast) {
@@ -7386,6 +7490,7 @@ function saveHistory(id, type, meta, s, e, playback = null, refresh = true) {
     progress: Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0
   };
   if (Number.isFinite(position) && position >= 0) newItem.position = position;
+  if (playback?.completed || (!playback && existing?.completed)) newItem.completed = true;
 
   localStorage.setItem('aether_v2_history', JSON.stringify([newItem, ...hist.filter(x => x.id !== id || x.type !== type)].slice(0, 15)));
   if (refresh) {
@@ -7440,7 +7545,11 @@ function flushWatchProgress(force = false) {
   const now = Date.now();
   if (pendingWatchProgress && (force || now - lastWatchWriteAt >= 5000)) {
     const { id, type, meta, season, episode, position, progress } = pendingWatchProgress;
-    saveHistory(id, type, meta, season, episode, { position, progress }, false);
+    const status = StreamUI.watchStatusFromProgress(type, season, episode, meta, { position, progress });
+    saveHistory(id, type, meta, season, episode, { position, progress, completed: status === 'finished' }, false);
+    const saved = readSourceSetting('aether_v2_watchlist', []);
+    const updated = StreamUI.trackWatchStatus(saved, id, type, status);
+    if (updated !== saved) localStorage.setItem('aether_v2_watchlist', JSON.stringify(updated));
     pendingWatchProgress = null;
     lastWatchWriteAt = now;
     watchProgressDirty = true;
@@ -7947,7 +8056,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Init sports data
   loadSportsSources();
-  loadSportsGames();
 
   // Init movie/TV data
   loadSources();
@@ -8005,7 +8113,7 @@ function initAccessibility() {
     const target = event.target.closest('[role="button"]');
     if (target && !['INPUT','SELECT','TEXTAREA','BUTTON'].includes(event.target.tagName) && ['Enter',' '].includes(event.key)) { event.preventDefault(); target.click(); }
   });
-  const enhance = () => document.querySelectorAll('.media-card:not(.skeleton-card),.cast-card,.modal-ep-item,.sports-card,.ep-btn').forEach(el => { if (el.tagName !== 'BUTTON') { el.setAttribute('role','button'); el.tabIndex = 0; if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label',el.textContent.trim()); } });
+  const enhance = () => document.querySelectorAll('.media-card:not(.skeleton-card),.cast-card,.modal-ep-item,.ep-btn').forEach(el => { if (el.tagName !== 'BUTTON') { el.setAttribute('role','button'); el.tabIndex = 0; if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label',el.textContent.trim()); } });
   new MutationObserver(enhance).observe(document.body,{ childList:true,subtree:true });
   enhance();
 }

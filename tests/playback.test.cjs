@@ -129,7 +129,7 @@ function watchFixture(type) {
   const frame = { contentWindow: {} };
   let reloads = 0;
   const context = vm.createContext({
-    URL, StreamPlayback: playback, setTimeout, clearTimeout,
+    URL, StreamPlayback: playback, StreamUI: require(path.join(appRoot, 'ui.js')), setTimeout, clearTimeout,
     currentMedia: { id: 123, type, meta: { title: 'Test title' } }, currentSeason: 2, currentEp: 4, currentSrc: 0,
     SOURCES: playback.defaults,
     window: { addEventListener: (event, fn) => { events[event] = fn; } },
@@ -140,7 +140,7 @@ function watchFixture(type) {
   });
   const run = code => vm.runInContext(code, context);
   const monitorSetup = html.slice(html.indexOf('let mediaRequestId = 0;'), html.indexOf('function showPlaybackNotice('));
-  run(['readHistory', 'findHistoryItem', 'saveHistory', 'buildStreamUrl', 'selectEp', 'stopNextEpTracking']
+  run(['readSourceSetting', 'readHistory', 'findHistoryItem', 'saveHistory', 'buildStreamUrl', 'selectEp', 'stopNextEpTracking']
     .map(actualFunction).join('\n') + '\n' + monitorSetup + '\nfunction showPlaybackNotice() {}');
   context.loadEmbed = () => reloads++;
   context.frame = frame;
@@ -172,6 +172,19 @@ test('CineSrc movie positions save during playback, survive page exit, and resto
   assert.equal(f.embed().searchParams.get('t'), '60');
   f.send('ended');
   assert.equal(f.embed().searchParams.has('t'), false);
+});
+
+test('observed playback moves saved movies through My List while honoring manual choices', () => {
+  const f = watchFixture('movie');
+  const key = 'aether_v2_watchlist';
+  f.storage.set(key, JSON.stringify([{ id: 123, type: 'movie', title: 'Test title' }, { id: 123, type: 'tv', status: 'want' }]));
+  f.tick(180); f.tick(181.5);
+  assert.equal(JSON.parse(f.storage.get(key))[0].status, 'watching');
+  f.send('ended');
+  assert.deepEqual(JSON.parse(f.storage.get(key)).map(item => item.status), ['finished', 'want']);
+  f.storage.set(key, JSON.stringify([{ id: 123, type: 'movie', status: 'want', manualStatus: true }]));
+  f.send('ended');
+  assert.equal(JSON.parse(f.storage.get(key))[0].status, 'want');
 });
 
 test('TV resume picks up the exact episode and follows CineSrc’s in-player episode change', () => {

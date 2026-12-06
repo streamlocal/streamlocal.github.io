@@ -10,13 +10,14 @@ A browser interface for discovering movies, TV shows, and live sports. This GitH
 - Search suggestions with arrow-key, Enter, and Escape controls; recent searches, genre shortcuts, and Cmd/Ctrl+K focus.
 - Movie/show type and year labels, relevant title matching, and explicit load-more results.
 - Username accounts with separate sign-in and create-account forms, password visibility, confirmation, validation, and sync feedback. Existing accounts remain compatible.
-- Favorites, continue watching, configurable movie/TV/sports sources, and profile import/export.
+- My List filters titles by Want to Watch, Watching, and Finished. Supported playback events update saved titles automatically, with a manual override on each title.
+- Favorites, continue watching, configurable movie and TV sources, and profile import/export.
 - Continue Watching shows saved progress and opens the last watched episode. CineSrc resumes at the saved timestamp for that movie or episode.
 - Source fallback with playback monitoring where providers expose compatible events. Loading an iframe alone does not prove playback, and automatic attempts stop after one pass.
 
 ## Files and local preview
 
-`index.html` is the GitHub Pages entry point. `StreamLocal.html` is a matching alternate entry point. Both depend on `appearance.css`, `ui.js`, `account.js`, and `playback.js` in the same directory.
+`index.html` is the GitHub Pages entry point. `StreamLocal.html` is a matching alternate entry point. Both use `appearance.css`, `ui.js`, `account.js`, `playback.js`, `sports.js`, and `sports-teams.json` in the same directory.
 
 Serve the repository with a static HTTP server, for example:
 
@@ -30,7 +31,7 @@ Run all regression checks with Node.js:
 node --test tests/*.test.cjs
 ```
 
-The 37 checks cover account validation and session and error behavior, search ordering and pagination, profile migration, source catalogs, playback monitoring, and resume behavior. The suite uses mocks for the account service and player events. Real-account login and third-party playback require live checks.
+The 41 checks cover account behavior, search, profile migration, playback, My List status, sports favorites, and broadcast links. The suite uses mocks for the account service and player events. Real-account login and third-party playback require live checks.
 
 ## Accounts and browser data
 
@@ -41,6 +42,15 @@ Account sync uses the existing Supabase project and `user_data` structure. No da
 Edit the managed catalog in `playback.js`, increase its `revision`, assign that revision to genuinely new entries' `added` value, and update the script version in both HTML entry points. Stable source IDs preserve custom sources, ordering, and intentional removals when lists migrate.
 
 Provider availability, video quality, and language tracks vary by title. For players that do not expose compatible playback events, use manual source switching and the embedded player's own playback controls.
+
+
+## Sports schedules and viewing links
+
+My Teams pins live and upcoming games for teams you follow, with local start times and broadcaster listings. Where to Watch groups official U.S. viewing options, including some free channels and subscription services. Links open the provider or league guide in a separate tab. Game availability depends on the broadcaster and your location.
+
+Sports uses ESPN scoreboards and team schedules. The bundled `sports-teams.json` is an ESPN team directory snapshot used by the team picker. Refresh team IDs when league membership changes. `sports.js` defines the feed paths, viewing links, and broadcaster mappings.
+
+Custom sports players in Settings receive the ESPN event ID in the `{game_id}` template.
 
 ## Disclaimer
 
