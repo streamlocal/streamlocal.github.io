@@ -262,6 +262,7 @@ html[data-style="modern"] .modal-header .btn-secondary:hover { background: rgba(
 #auth-card .password-field button { position: absolute; top: 5px; bottom: 5px; right: 5px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--surface-hover); color: var(--text); font-size: 12px; font-weight: 600; cursor: pointer; }
 #auth-card .auth-submit { width: 100%; min-height: 44px; border-radius: 9px; font-size: 14px; }
 #auth-card .auth-note { color: var(--muted); font-size: 12px; line-height: 1.65; margin-top: -2px; }
+#auth-card .auth-info { color: var(--text); background: var(--surface-hover); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px; line-height: 1.6; font-size: 13px; margin-bottom: 18px; max-width: 440px; }
 #auth-card .auth-notice { color: #ffb4ab; background: #ef444411; border: 1px solid #e7867c50; border-radius: 9px; padding: 12px 14px; line-height: 1.6; font-size: 13px; }
 #auth-card .auth-success { color: #a0e7bc; background: #41bb7412; border: 1px solid #41bb7444; border-radius: 9px; padding: 12px 14px; line-height: 1.6; font-size: 13px; margin-top: 18px; }
 #auth-card .account-session { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; padding: 12px 0 20px; }

@@ -2,7 +2,7 @@
 
 [Open Stream Local](https://streamlocal.github.io/) · [ChatGPT-hosted version](https://stream-local.akuszewski28.chatgpt.site)
 
-A browser interface for discovering movies, TV shows, and live sports. This GitHub Pages version uses the same application files and Supabase project as the ChatGPT-hosted version.
+A browser interface for discovering movies, TV shows, and live sports. This GitHub Pages version uses its own dedicated Supabase backend (`pgpmhrziivpojomnzkav`) for username accounts and cloud sync.
 
 ## Features
 
@@ -35,7 +35,7 @@ The 41 checks cover account behavior, search, profile migration, playback, My Li
 
 ## Accounts and browser data
 
-Account sync uses the existing Supabase project and `user_data` structure. No database migration is required for this update. GitHub Pages and the ChatGPT-hosted site have separate browser storage; sign in to the same account to retrieve synced lists and preferences on either site. Profile exports can transfer local data and may contain your TMDB key; keep exports private.
+Account sync uses the dedicated `streamlocal` Supabase project (`public.user_data` with per-user RLS and the `account-signup` Edge Function for instant username accounts). Everything stored in `localStorage` on your device (My List, Continue Watching, custom sources, sports favorites, playback settings, theme, style, avatar, and recent searches) is preserved and automatically synced when you create a new account or merged when signing into an existing account on another device. Profile exports can also transfer local data and may contain your TMDB key; keep exports private.
 
 ## Playback maintenance
 

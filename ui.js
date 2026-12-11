@@ -111,5 +111,134 @@
     if (!Object.keys(result).length) throw new Error('No profile settings found');
     return result;
   }
-  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme, watchStatuses, watchStatus, watchStatusFromProgress, trackWatchStatus };
+  const watchRank = { want: 0, watching: 1, finished: 2 };
+  function mergeAppData(localData, remoteData) {
+    const local = localData && typeof localData === 'object' ? localData : {};
+    const remote = remoteData && typeof remoteData === 'object' ? remoteData : {};
+    let needsSync = false;
+    const merged = { ...remote };
+
+    const remoteWatch = Array.isArray(remote.watchlist) ? remote.watchlist : [];
+    const localWatch = Array.isArray(local.watchlist) ? local.watchlist : [];
+    const watchMap = new Map();
+    for (const item of remoteWatch) {
+      if (item && Number.isInteger(item.id) && ['movie', 'tv'].includes(item.type)) {
+        watchMap.set(item.type + ':' + item.id, item);
+      }
+    }
+    for (const item of localWatch) {
+      if (!item || !Number.isInteger(item.id) || !['movie', 'tv'].includes(item.type)) continue;
+      const key = item.type + ':' + item.id;
+      const existing = watchMap.get(key);
+      if (!existing) {
+        watchMap.set(key, item);
+        needsSync = true;
+      } else {
+        const nextStatus = existing.manualStatus ? watchStatus(existing)
+          : item.manualStatus ? watchStatus(item)
+          : (watchRank[watchStatus(item)] > watchRank[watchStatus(existing)] ? watchStatus(item) : watchStatus(existing));
+        const nextManual = Boolean(existing.manualStatus || item.manualStatus);
+        if (nextStatus !== watchStatus(existing) || nextManual !== Boolean(existing.manualStatus)) {
+          watchMap.set(key, { ...existing, status: nextStatus, manualStatus: nextManual });
+          needsSync = true;
+        }
+      }
+    }
+    merged.watchlist = [...watchMap.values()];
+
+    const remoteHist = Array.isArray(remote.history) ? remote.history : [];
+    const localHist = Array.isArray(local.history) ? local.history : [];
+    const histMap = new Map();
+    const isFurther = (candidate, current) => {
+      if (candidate.type === 'tv') {
+        const cs = Number(candidate.s) || 0, xs = Number(current.s) || 0;
+        if (cs !== xs) return cs > xs;
+        const ce = Number(candidate.e) || 0, xe = Number(current.e) || 0;
+        if (ce !== xe) return ce > xe;
+      }
+      const cp = Number(candidate.progress) || 0, xp = Number(current.progress) || 0;
+      if (cp !== xp) return cp > xp;
+      return (Number(candidate.position) || 0) > (Number(current.position) || 0);
+    };
+    for (const item of remoteHist) {
+      if (item && item.meta && Number.isInteger(item.id) && ['movie', 'tv'].includes(item.type)) {
+        histMap.set(item.type + ':' + item.id, item);
+      }
+    }
+    for (const item of localHist) {
+      if (!item || !item.meta || !Number.isInteger(item.id) || !['movie', 'tv'].includes(item.type)) continue;
+      const key = item.type + ':' + item.id;
+      const existing = histMap.get(key);
+      if (!existing) {
+        histMap.set(key, item);
+        needsSync = true;
+      } else if (isFurther(item, existing)) {
+        histMap.set(key, item);
+        needsSync = true;
+      }
+    }
+    merged.history = [...histMap.values()].slice(0, 15);
+
+    const remoteFavs = Array.isArray(remote.sports_favorites) ? remote.sports_favorites : [];
+    const localFavs = Array.isArray(local.sports_favorites) ? local.sports_favorites : [];
+    const favs = [...new Set([...remoteFavs, ...localFavs])].slice(0, 16);
+    if (favs.length > remoteFavs.length) needsSync = true;
+    merged.sports_favorites = favs;
+
+    const remoteSearches = Array.isArray(remote.searches) ? remote.searches : [];
+    const localSearches = Array.isArray(local.searches) ? local.searches : [];
+    const seenSearch = new Set();
+    const searches = [];
+    for (const q of [...remoteSearches, ...localSearches]) {
+      if (typeof q !== 'string' || !q.trim()) continue;
+      const norm = q.trim().toLowerCase();
+      if (seenSearch.has(norm)) continue;
+      seenSearch.add(norm);
+      searches.push(q.trim());
+      if (searches.length >= 20) break;
+    }
+    if (searches.length > remoteSearches.length) needsSync = true;
+    merged.searches = searches;
+
+    const remoteSports = Array.isArray(remote.sports_sources) ? remote.sports_sources : [];
+    const localSports = Array.isArray(local.sports_sources) ? local.sports_sources : [];
+    const sportsUrls = new Set(remoteSports.map(s => s?.url).filter(Boolean));
+    const mergedSports = [...remoteSports];
+    for (const s of localSports) {
+      if (s && typeof s.name === 'string' && validURL(s.url) && !sportsUrls.has(s.url)) {
+        sportsUrls.add(s.url);
+        mergedSports.push(s);
+        needsSync = true;
+      }
+    }
+    merged.sports_sources = mergedSports;
+
+    const remoteSources = Array.isArray(remote.sources) ? remote.sources : [];
+    const localSources = Array.isArray(local.sources) ? local.sources : [];
+    if (!remoteSources.length && localSources.length) {
+      merged.sources = localSources;
+      if (local.sources_revision != null) merged.sources_revision = local.sources_revision;
+      if (Array.isArray(local.sources_removed)) merged.sources_removed = local.sources_removed;
+      needsSync = true;
+    } else if (remoteSources.length && localSources.length) {
+      const remoteKeys = new Set(remoteSources.map(s => s?.id || JSON.stringify([s?.movie || '', s?.tv || ''])));
+      const extraCustom = localSources.filter(s => s && !s.id && !remoteKeys.has(JSON.stringify([s.movie || '', s.tv || ''])));
+      if (extraCustom.length) {
+        merged.sources = [...remoteSources, ...extraCustom];
+        needsSync = true;
+      }
+    }
+
+    for (const key of ['theme', 'style', 'avatar', 'last_source', 'remember_source', 'auto_skip', 'skip_timeout', 'tmdb_key']) {
+      const hasRemote = remote[key] !== undefined && remote[key] !== null && remote[key] !== '';
+      const hasLocal = local[key] !== undefined && local[key] !== null && local[key] !== '';
+      if (!hasRemote && hasLocal) {
+        merged[key] = local[key];
+        needsSync = true;
+      }
+    }
+
+    return { data: merged, needsSync };
+  }
+  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme, watchStatuses, watchStatus, watchStatusFromProgress, trackWatchStatus, mergeAppData };
 });

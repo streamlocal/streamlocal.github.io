@@ -112,3 +112,37 @@ test('sports timeouts respect Off and old iframe callbacks cannot advance source
   staleError(); assert.equal(loads,0);
   overlay.classList.remove('open'); timers[0](); assert.equal(loads,0);
 });
+test('localStorage data merges non-destructively with remote account data on sign-in',()=>{
+  const local={
+    watchlist:[{id:1,type:'movie',title:'Local Movie',status:'watching'},{id:2,type:'tv',title:'Shared Show',status:'finished',manualStatus:true}],
+    history:[{id:2,type:'tv',s:2,e:5,progress:60,position:900,meta:{title:'Shared Show'}},{id:9,type:'movie',s:1,e:1,progress:40,position:500,meta:{title:'Local Progress'}}],
+    sports_favorites:['nfl:5','nba:2'],
+    searches:['Inception','Dune'],
+    sports_sources:[{name:'Custom Sports',url:'https://sports.example/{game_id}'}],
+    sources:[{id:'cinesrc',name:'CineSrc',movie:'https://cinesrc.st/embed/movie/{id}',tv:''},{name:'My Custom',movie:'https://my.example/m/{id}',tv:''}],
+    theme:'light',style:'modern',avatar:'3',last_source:'CineSrc',remember_source:false,auto_skip:true,skip_timeout:12000
+  };
+  const remote={
+    watchlist:[{id:2,type:'tv',title:'Shared Show',status:'watching'},{id:3,type:'movie',title:'Remote Movie',status:'want'}],
+    history:[{id:2,type:'tv',s:2,e:3,progress:20,position:200,meta:{title:'Shared Show'}}],
+    sports_favorites:['nfl:5'],
+    searches:['dune'],
+    sports_sources:[],
+    sources:[{id:'cinesrc',name:'CineSrc',movie:'https://cinesrc.st/embed/movie/{id}',tv:''}],
+    theme:'dark'
+  };
+  const {data,needsSync}=ui.mergeAppData(local,remote);
+  assert.equal(needsSync,true);
+  assert.deepEqual(data.watchlist.map(i=>i.id).sort((a,b)=>a-b),[1,2,3]);
+  assert.equal(data.watchlist.find(i=>i.id===2).status,'finished');
+  assert.equal(data.watchlist.find(i=>i.id===2).manualStatus,true);
+  assert.equal(data.history.length,2);
+  assert.equal(data.history.find(i=>i.id===2).e,5);
+  assert.deepEqual(data.sports_favorites,['nfl:5','nba:2']);
+  assert.deepEqual(data.searches,['dune','Inception']);
+  assert.equal(data.sports_sources.length,1);
+  assert.equal(data.sources.some(s=>s.name==='My Custom'),true);
+  assert.equal(data.theme,'dark');
+  assert.equal(data.style,'modern');
+  assert.equal(data.skip_timeout,12000);
+});

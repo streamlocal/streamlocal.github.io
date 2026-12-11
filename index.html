@@ -4546,8 +4546,8 @@ nav.scrolled {
 </style>
 
   <meta name="description" content="Discover movies, shows, and live sports. Keep your favorites and continue watching with Stream Local.">
-  <link rel="stylesheet" href="appearance.css?v=list-sports-1">
-  <script src="ui.js?v=list-sports-1"></script>
+  <link rel="stylesheet" href="appearance.css?v=backend-sync-1">
+  <script src="ui.js?v=backend-sync-1"></script>
   <script src="sports.js?v=1"></script>
   <script src="account.js?v=20261031b"></script>
   <script>
@@ -4853,6 +4853,7 @@ nav.scrolled {
       <section class="settings-card account-card" id="auth-card" aria-labelledby="auth-title">
         <div class="account-heading"><div class="account-mark" aria-hidden="true">↗</div><div><h3 id="auth-title">Your Stream Local</h3><p id="auth-subtitle">Sign in to keep your favorites and continue watching on any device.</p></div></div>
         <div id="auth-logged-out">
+          <p id="auth-migration-notice" class="auth-info" role="status" hidden>Accounts moved to a new backend. Everything saved on this device is safe — create a new account to sync your lists, watch history, and settings online.</p>
           <div class="auth-tabs" role="tablist" aria-label="Account access">
             <button type="button" id="auth-tab-login" role="tab" aria-selected="true" aria-controls="auth-form" onclick="setAuthMode('login')">Sign in</button>
             <button type="button" id="auth-tab-signup" role="tab" aria-selected="false" aria-controls="auth-form" tabindex="-1" onclick="setAuthMode('signup')">Create account</button>
@@ -5341,8 +5342,9 @@ function triggerEasterEgg() {
 
   document.body.appendChild(overlay);
 }
-const SUPABASE_URL = 'https://lvgnziipghjjbitnrgmp.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx2Z256aWlwZ2hqamJpdG5yZ21wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIxNjgwOTIsImV4cCI6MjA5Nzc0NDA5Mn0.IqxKiDEat4Zekm4m2flHmNnTcCKKOsybA2O1oJcLAEA';
+const SUPABASE_URL = 'https://pgpmhrziivpojomnzkav.supabase.co';
+const SUPABASE_ANON_KEY = 'sb_publishable_LAQfgxBjEP6Ep-LRR8CLoA_A_lp0roB';
+const SUPABASE_AUTH_STORAGE_KEY = 'streamlocal_auth_v2';
 let supabaseClient = null;
 let currentUser = null;
 
@@ -5399,17 +5401,37 @@ async function submitAuth() {
   try {
     await authReady;
     const credentials = {email:values.username.toLowerCase() + '@streamlocal.user',password:values.password};
-    const {data,error} = authMode === 'signup' ? await supabaseClient.auth.signUp({...credentials,options:{data:{username:values.username}}}) : await supabaseClient.auth.signInWithPassword(credentials);
+    let data, error;
+    if (authMode === 'signup' && supabaseClient.functions && typeof fetch === 'function' && typeof SUPABASE_URL === 'string' && typeof SUPABASE_ANON_KEY === 'string') {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/account-signup`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+        body: JSON.stringify({ username: values.username, password: values.password }),
+        signal: AbortSignal.timeout(15000)
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = payload?.error || {};
+        throw { code: err.code || '', message: err.message || '', status: response.status };
+      }
+      ({ data, error } = await supabaseClient.auth.signInWithPassword(credentials));
+    } else {
+      ({ data, error } = authMode === 'signup' ? await supabaseClient.auth.signUp({...credentials,options:{data:{username:values.username}}}) : await supabaseClient.auth.signInWithPassword(credentials));
+    }
     if (error) throw error;
     const user = data?.session?.user;
     if (!user) { showAuthError('The account service did not complete sign-in. If confirmation is required, contact the site owner for help.'); return; }
-    currentUser = user; updateAuthUI(user); clearAuthPasswords();
+    currentUser = user;
+    try { localStorage.removeItem('sl_backend_migrated'); } catch (_) {}
+    updateAuthUI(user); clearAuthPasswords();
     document.getElementById('auth-user-label').tabIndex = -1; document.getElementById('auth-user-label').focus();
     const success = document.getElementById('auth-success'); success.textContent = authMode === 'signup' ? 'Your account is ready. Welcome to Stream Local.' : 'Welcome back. You’re signed in.'; success.hidden = false;
-    if (authMode === 'signup') await syncToServer();
-    else {
+    if (authMode === 'signup') {
+      setSyncStatus('Saving your lists to your account…');
+      await syncToServer();
+    } else {
       setSyncStatus('Loading your saved lists…');
-      try { const loaded = await loadFromServer(); if (loaded === null) await syncToServer(); else setSyncStatus(loaded === false ? 'Could not sync. Your data is saved on this device.' : 'Up to date'); }
+      try { const loaded = await loadFromServer(true); if (loaded === null) await syncToServer(); else setSyncStatus(loaded === false ? 'Could not sync. Your data is saved on this device.' : 'Up to date'); }
       catch (_) { setSyncStatus('Could not sync. Your data is saved on this device.'); }
     }
   } catch (error) { showAuthError(StreamAccount.errorMessage(error,authMode)); }
@@ -5420,6 +5442,9 @@ function initAccountForm() {
   document.getElementById('auth-password').addEventListener('keyup',event => { document.getElementById('auth-caps-lock').hidden = !event.getModifierState('CapsLock'); });
   document.getElementById('auth-password').addEventListener('blur',()=>{document.getElementById('auth-caps-lock').hidden = true;});
   document.querySelector('.auth-tabs').addEventListener('keydown',event=>{ if (['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) { event.preventDefault(); setAuthMode(event.key === 'Home' ? 'login' : event.key === 'End' ? 'signup' : authMode === 'login' ? 'signup' : 'login'); document.getElementById('auth-tab-' + authMode).focus(); } });
+  try {
+    if (localStorage.getItem('sl_backend_migrated') === '1' && !currentUser) setAuthMode('signup');
+  } catch (_) {}
 }
 function openAccount() {
   closeProfileDropdown(); switchView('settings');
@@ -5428,16 +5453,30 @@ function openAccount() {
 }
 
 function initSupabase() {
+  try {
+    if (localStorage.getItem('streamlocal_auth')) {
+      localStorage.removeItem('streamlocal_auth');
+      localStorage.removeItem('sl_synced_uid');
+      localStorage.setItem('sl_backend_migrated', '1');
+    }
+  } catch (_) {}
   if (!window.supabase) { showAuthError('Account service could not load. Check your connection, then reload this page.'); return; }
   supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: true, storageKey: 'streamlocal_auth' },
+    auth: { persistSession: true, storageKey: SUPABASE_AUTH_STORAGE_KEY },
     global: { fetch: (url,options = {}) => fetch(url,{...options,signal:AbortSignal.any([options.signal,AbortSignal.timeout(15000)].filter(Boolean))}) }
   });
   supabaseClient.auth.onAuthStateChange((event,session) => {
     const previousId = currentUser?.id;
     currentUser = session?.user || null;
     updateAuthUI(currentUser);
-    if (event === 'SIGNED_IN' && !authBusy && previousId !== currentUser?.id) setTimeout(() => loadFromServer().catch(() => setSyncStatus('Could not sync. Your data is saved on this device.')),0);
+    if (event === 'SIGNED_IN' && !authBusy && previousId !== currentUser?.id) {
+      setTimeout(() => {
+        const shouldMerge = localStorage.getItem('sl_synced_uid') !== currentUser?.id;
+        loadFromServer(shouldMerge)
+          .then(loaded => { if (loaded === null) return syncToServer(); })
+          .catch(() => setSyncStatus('Could not sync. Your data is saved on this device.'));
+      }, 0);
+    }
   });
   authReady = restoreSession().catch(() => showAuthError('Could not check your session. You can try signing in again.'));
 }
@@ -5449,8 +5488,10 @@ async function restoreSession() {
   currentUser = data?.session?.user || null;
   updateAuthUI(currentUser);
   if (currentUser) {
-    const loaded = await loadFromServer();
-    setSyncStatus(loaded === false ? 'Could not sync. Your data is saved on this device.' : 'Up to date');
+    const shouldMerge = localStorage.getItem('sl_synced_uid') !== currentUser.id;
+    const loaded = await loadFromServer(shouldMerge);
+    if (loaded === null) await syncToServer();
+    else setSyncStatus(loaded === false ? 'Could not sync. Your data is saved on this device.' : 'Up to date');
   }
 }
 
@@ -5462,6 +5503,12 @@ function showAuthError(msg) {
 function updateAuthUI(user) {
   document.getElementById('auth-logged-out').style.display = user ? 'none' : 'block';
   document.getElementById('auth-logged-in').style.display = user ? 'block' : 'none';
+  const migrationNotice = document.getElementById('auth-migration-notice');
+  if (migrationNotice) {
+    let migrated = false;
+    try { migrated = localStorage.getItem('sl_backend_migrated') === '1'; } catch (_) {}
+    migrationNotice.hidden = !!user || !migrated;
+  }
   document.getElementById('auth-title').textContent = user ? 'Your account' : 'Your Stream Local';
   document.getElementById('auth-subtitle').textContent = user ? 'Your favorites, history, and preferences travel with you.' : 'Sign in to keep your favorites and continue watching on any device.';
   if (user) document.getElementById('auth-user-label').textContent = user.user_metadata?.username || user.email?.replace('@streamlocal.user','') || 'Signed in';
@@ -5485,7 +5532,9 @@ async function authLogout() {
   try {
     const { error } = await supabaseClient.auth.signOut();
     if (error) throw error;
-    currentUser = null; updateAuthUI(null); clearAuthPasswords();
+    currentUser = null;
+    try { localStorage.removeItem('sl_synced_uid'); } catch (_) {}
+    updateAuthUI(null); clearAuthPasswords();
     document.getElementById('auth-success').textContent = 'You’re signed out. Your lists are still available on this device.';
     document.getElementById('auth-success').hidden = false;
   } catch (_) { document.getElementById('auth-success').textContent = 'Could not sign out. Check your connection and try again.'; document.getElementById('auth-success').hidden = false; }
@@ -5494,18 +5543,24 @@ async function authLogout() {
 
 /* ===== SUPABASE DATA SYNC ===== */
 function getAppData() {
+  const skipRaw = Number.parseInt(localStorage.getItem('sl_skip_timeout'), 10);
   return {
     watchlist: (() => { try { return JSON.parse(localStorage.getItem('aether_v2_watchlist')) || []; } catch(e) { return []; } })(),
     history: (() => { try { return JSON.parse(localStorage.getItem('aether_v2_history')) || []; } catch(e) { return []; } })(),
     sources: (() => { try { return JSON.parse(localStorage.getItem('aether_v4_sources')) || []; } catch(e) { return []; } })(),
     sources_revision: Number(localStorage.getItem('sl_sources_revision')) || 0,
     sources_removed: readSourceSetting('sl_sources_removed', []),
+    last_source: localStorage.getItem('aether_v2_last_source') || '',
     sports_sources: readSourceSetting('streamlocal_sports_sources', []),
     sports_favorites: readSourceSetting('sl_sports_favorites', []),
     theme: StreamUI.normalizeTheme(localStorage.getItem('aether_v2_theme')),
     style: localStorage.getItem('aether_v2_style') || 'new',
     avatar: localStorage.getItem('sl_avatar') || '',
-    searches: (() => { try { return JSON.parse(localStorage.getItem('sl_search_recents')) || []; } catch(e) { return []; } })()
+    searches: (() => { try { return JSON.parse(localStorage.getItem('sl_search_recents')) || []; } catch(e) { return []; } })(),
+    remember_source: localStorage.getItem('sl_remember_source') !== 'false',
+    auto_skip: localStorage.getItem('sl_auto_skip') !== 'false',
+    skip_timeout: [0, 5000, 8000, 12000, 20000].includes(skipRaw) ? skipRaw : 8000,
+    tmdb_key: localStorage.getItem('tmdb_key') || ''
   };
 }
 
@@ -5513,14 +5568,18 @@ let syncQueue = Promise.resolve();
 function syncToServer() {
   if (!supabaseClient || !currentUser) return;
   const userId = currentUser.id;
+  const username = currentUser.user_metadata?.username || (currentUser.email || '').replace('@streamlocal.user', '') || null;
   const data = getAppData();
   syncQueue = syncQueue.then(async () => {
     if (userId !== currentUser?.id) return;
     try {
       const { error } = await supabaseClient.from('user_data').upsert(
-        { user_id: userId, app_data: data, updated_at: new Date().toISOString() },
+        { user_id: userId, username, app_data: data, updated_at: new Date().toISOString() },
         { onConflict: 'user_id' }
       );
+      if (!error) {
+        try { localStorage.setItem('sl_synced_uid', userId); } catch (_) {}
+      }
       if (userId === currentUser?.id) setSyncStatus(error ? '⚠️ Sync failed. Your data is saved on this device.' : '✅ Synced');
     } catch (_) {
       if (userId === currentUser?.id) setSyncStatus('⚠️ Offline. Your data is saved on this device.');
@@ -5529,7 +5588,7 @@ function syncToServer() {
   return syncQueue;
 }
 
-async function loadFromServer() {
+async function loadFromServer(mergeLocal = false) {
   if (!supabaseClient || !currentUser) return;
   const sessionUserId = currentUser.id;
   const { data, error } = await supabaseClient.from('user_data')
@@ -5540,7 +5599,13 @@ async function loadFromServer() {
   if (currentUser?.id !== sessionUserId) return false;
   if (error) return false;
   if (!data?.app_data) return null;
-  const d = data.app_data;
+  let d = data.app_data;
+  let mergedLocal = false;
+  if (mergeLocal && typeof StreamUI.mergeAppData === 'function') {
+    const merged = StreamUI.mergeAppData(getAppData(), d);
+    d = merged.data;
+    mergedLocal = merged.needsSync;
+  }
 
   // Merge into localStorage — only overwrite if server has data
   if (Array.isArray(d.watchlist)) {
@@ -5552,24 +5617,33 @@ async function loadFromServer() {
   if (Array.isArray(d.sources)) {
     persistSourceCatalog(StreamPlayback.migrateSources(d.sources, { revision: d.sources_revision, removed: d.sources_removed || readSourceSetting('sl_sources_removed', []) }));
   }
+  if (typeof d.last_source === 'string' && d.last_source) {
+    localStorage.setItem('aether_v2_last_source', d.last_source);
+  }
   if (Array.isArray(d.sports_sources)) {
     localStorage.setItem('streamlocal_sports_sources', JSON.stringify(d.sports_sources));
   }
-  if (Array.isArray(d.sports_favorites)) {
+  if (Array.isArray(d.sports_favorites) && typeof StreamSports !== 'undefined') {
     localStorage.setItem('sl_sports_favorites', JSON.stringify(StreamSports.favorites(d.sports_favorites)));
   }
   if (['dark','light','chill'].includes(d.theme)) {
     d.theme = StreamUI.normalizeTheme(d.theme);
     localStorage.setItem('aether_v2_theme', d.theme);
-    document.documentElement.setAttribute('data-theme', d.theme);
-    savedTheme = d.theme;
-    document.getElementById('theme-select').value = d.theme;
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', d.theme);
+      savedTheme = d.theme;
+      const themeEl = document.getElementById('theme-select');
+      if (themeEl) themeEl.value = d.theme;
+    }
   }
   if (['original','modern','new','premium'].includes(d.style)) {
     localStorage.setItem('aether_v2_style', d.style);
-    document.documentElement.setAttribute('data-style', d.style);
-    savedStyle = d.style;
-    document.getElementById('style-select').value = d.style;
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-style', d.style);
+      savedStyle = d.style;
+      const styleEl = document.getElementById('style-select');
+      if (styleEl) styleEl.value = d.style;
+    }
   }
   if (d.avatar) {
     localStorage.setItem('sl_avatar', d.avatar);
@@ -5577,13 +5651,32 @@ async function loadFromServer() {
   if (Array.isArray(d.searches)) {
     localStorage.setItem('sl_search_recents', JSON.stringify(d.searches));
   }
+  if (typeof d.remember_source === 'boolean') {
+    localStorage.setItem('sl_remember_source', String(d.remember_source));
+  }
+  if (typeof d.auto_skip === 'boolean') {
+    localStorage.setItem('sl_auto_skip', String(d.auto_skip));
+  }
+  if ([0, 5000, 8000, 12000, 20000].includes(Number(d.skip_timeout))) {
+    localStorage.setItem('sl_skip_timeout', String(d.skip_timeout));
+  }
+  if (typeof d.tmdb_key === 'string' && d.tmdb_key) {
+    localStorage.setItem('tmdb_key', d.tmdb_key);
+    if (typeof TMDB_KEY !== 'undefined') TMDB_KEY = d.tmdb_key;
+    if (typeof document !== 'undefined') {
+      const keyInput = document.getElementById('tmdb-key-input');
+      if (keyInput) keyInput.value = d.tmdb_key;
+    }
+  }
+  localStorage.setItem('sl_synced_uid', sessionUserId);
   loadSources();
-  if (Array.isArray(d.sources) && d.sources_revision !== StreamPlayback.revision) await syncToServer();
+  if (mergedLocal || (Array.isArray(d.sources) && d.sources_revision !== StreamPlayback.revision)) await syncToServer();
   loadSportsSources();
   renderSportsSourceSettings();
   loadHistory();
   loadWatchlist();
-  if (d.sports_favorites && currentMode === 'sports') {
+  if (typeof loadPlaybackSettings === 'function') loadPlaybackSettings();
+  if (d.sports_favorites && typeof currentMode !== 'undefined' && currentMode === 'sports') {
     renderSportsTeamPicker();
     refreshFavoriteGames();
   }
@@ -5687,13 +5780,13 @@ async function loadAdminUsers() {
     list.innerHTML = users.map((u, i) => {
       const appData = u.app_data || {};
       const email = emailMap[u.user_id] || '';
-      const displayName = email ? email.replace('@streamlocal.user', '') : u.user_id?.slice(0,12);
+      const displayName = u.username || (email ? email.replace('@streamlocal.user', '') : u.user_id?.slice(0,12));
       const avIdx = parseInt(appData.avatar) || -1;
       const emoji = (avIdx >= 0 && AVATARS[avIdx]) ? AVATARS[avIdx].emoji : '👤';
       const watchCount = appData.watchlist?.length || 0;
       const histCount = appData.history?.length || 0;
-      return `<div class="admin-user-item ${i === 0 ? 'active' : ''}" onclick="showAdminUserDetail('${u.user_id}', this)" data-user='${JSON.stringify({user_id: u.user_id, email: email, app_data: appData}).replace(/'/g, "&#39;")}'>
-        <div style="font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis;">${emoji} ${displayName}</div>
+      return `<div class="admin-user-item ${i === 0 ? 'active' : ''}" onclick="showAdminUserDetail('${StreamUI.escapeHTML(u.user_id)}', this)" data-user='${JSON.stringify({user_id: u.user_id, username: u.username || '', email: email, app_data: appData}).replace(/'/g, "&#39;")}'>
+        <div style="font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis;">${emoji} ${StreamUI.escapeHTML(displayName)}</div>
         <div style="font-size:11px; color:var(--muted);">${watchCount} watchlist · ${histCount} history</div>
       </div>`;
     }).join('');
@@ -5716,7 +5809,7 @@ function showAdminUserDetail(userId, el) {
     if (!detail) return;
 
     const email = user.email || '';
-    const displayName = email ? email.replace('@streamlocal.user', '') : userId?.slice(0,12);
+    const displayName = user.username || (email ? email.replace('@streamlocal.user', '') : userId?.slice(0,12));
 
     const avIdx = parseInt(d.avatar) || -1;
     const avatarEmoji = (avIdx >= 0 && AVATARS[avIdx]) ? AVATARS[avIdx].emoji : '👤';
@@ -5760,25 +5853,32 @@ function showAdminUserDetail(userId, el) {
 /* ============================================================
    SUPABASE SETUP GUIDE
 
-   Before anything else: In your Supabase dashboard, go to
-   Authentication → Settings → disable "Confirm email"
-   (otherwise signup will fail since we use fake emails).
+   Username signups use the `account-signup` Edge Function
+   (which creates confirmed `@streamlocal.user` accounts via the
+   Admin API without sending fake confirmation emails).
 
-   Then run this SQL in the Supabase SQL Editor:
+   Database schema (`public.user_data`):
 
-   CREATE TABLE user_data (
-     id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-     user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL UNIQUE,
-     app_data JSONB NOT NULL DEFAULT '{"watchlist":[],"history":[],"sources":[],"sports_sources":[],"theme":"dark","style":"new"}',
-     created_at TIMESTAMPTZ DEFAULT now(),
-     updated_at TIMESTAMPTZ DEFAULT now()
+   CREATE TABLE IF NOT EXISTS public.user_data (
+     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+     user_id UUID NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
+     username TEXT,
+     app_data JSONB NOT NULL DEFAULT '{}'::jsonb
+       CONSTRAINT user_data_app_data_object_size CHECK (
+         jsonb_typeof(app_data) = 'object' AND octet_length(app_data::text) <= 524288
+       ),
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
    );
 
-   ALTER TABLE user_data ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE public.user_data ENABLE ROW LEVEL SECURITY;
+   REVOKE ALL ON TABLE public.user_data FROM PUBLIC, anon;
+   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.user_data TO authenticated;
 
-   CREATE POLICY "user_data_select" ON user_data FOR SELECT USING (auth.uid() = user_id);
-   CREATE POLICY "user_data_insert" ON user_data FOR INSERT WITH CHECK (auth.uid() = user_id);
-   CREATE POLICY "user_data_update" ON user_data FOR UPDATE USING (auth.uid() = user_id);
+   CREATE POLICY "user_data_select_own" ON public.user_data FOR SELECT TO authenticated USING ((SELECT auth.uid()) = user_id);
+   CREATE POLICY "user_data_insert_own" ON public.user_data FOR INSERT TO authenticated WITH CHECK ((SELECT auth.uid()) = user_id);
+   CREATE POLICY "user_data_update_own" ON public.user_data FOR UPDATE TO authenticated USING ((SELECT auth.uid()) = user_id) WITH CHECK ((SELECT auth.uid()) = user_id);
+   CREATE POLICY "user_data_delete_own" ON public.user_data FOR DELETE TO authenticated USING ((SELECT auth.uid()) = user_id);
    ============================================================ */
 
 let preloadQueue = [];
@@ -5998,14 +6098,17 @@ function loadPlaybackSettings() {
 
 function setRememberSource(val) {
   localStorage.setItem('sl_remember_source', val);
+  syncToServer();
 }
 
 function setAutoSkip(val) {
   localStorage.setItem('sl_auto_skip', val);
+  syncToServer();
 }
 
 function setSkipTimeout(ms) {
   localStorage.setItem('sl_skip_timeout', ms);
+  syncToServer();
 }
 
 function getRememberSource() {
@@ -6440,6 +6543,7 @@ function saveTmdbKey() {
   TMDB_KEY = document.getElementById('tmdb-key-input').value.trim();
   localStorage.setItem('tmdb_key', TMDB_KEY);
   loadHome();
+  syncToServer();
   alert("API Key Saved!");
 }
 
@@ -7779,7 +7883,10 @@ function switchSource(idx, automatic = false) {
   if (!SOURCES[idx]) return;
   if (!automatic) triedPlaybackSources.clear();
   currentSrc = idx;
-  if (!automatic) localStorage.setItem('aether_v2_last_source', SOURCES[idx].name);
+  if (!automatic) {
+    localStorage.setItem('aether_v2_last_source', SOURCES[idx].name);
+    if (typeof syncToServer === 'function') syncToServer();
+  }
   renderPlayerPanel();
   loadEmbed();
 }
