@@ -4559,6 +4559,38 @@ nav.scrolled {
       root.dataset.style = StreamUI.styles.includes(style) ? style : 'new';
     } catch (_) { document.documentElement.dataset.theme = 'dark'; document.documentElement.dataset.style = 'new'; }
   </script>
+<style>
+#actor-profile-img[hidden]{display:none!important}
+#actor-profile-img{aspect-ratio:2/3}
+#watchlist-filters{gap:clamp(10px,3vw,32px);border-bottom:1px solid #ffffff20;margin-bottom:22px}
+#watchlist-filters button.btn{padding:10px 0!important;font-size:clamp(11px,2.8vw,15px)!important;font-weight:600;background:none!important;box-shadow:none!important;color:var(--muted);border:0!important;border-bottom:2px solid transparent!important;border-radius:0!important;transform:none;min-width:0}
+#watchlist-filters button.btn[aria-pressed=true]{outline:none;color:var(--text);border-bottom-color:var(--accent)!important}
+#watchlist-filters button:hover{color:var(--text)}
+#watchlist-filters button:focus-visible,.list-choice:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+#watchlist-grid .watchlist-item{grid-template-columns:minmax(0,1fr);gap:4px}
+.list-choice{position:relative;display:flex;align-items:center;gap:7px;border-radius:7px;padding:0 6px;min-height:36px;color:var(--muted);font-size:13px;font-weight:500}
+.list-choice:hover,.list-choice:focus-within{background:#8882;color:var(--text)}
+.list-choice:before{content:'';width:7px;height:7px;border-radius:50%;background:#999eaf}
+.list-choice[data-status=watching]:before{background:#60a5fa}
+.list-choice[data-status=finished]:before{background:#40ca91}
+.list-choice:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-left:auto}
+
+button.list-choice{background:transparent;border:0;font-family:inherit;cursor:pointer;justify-content:flex-start}
+button.list-choice[hidden]{display:none!important}
+#modal-watchlist-status{background:#8882;padding:0 14px;min-height:42px;gap:12px;color:var(--text)}
+button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
+.status-options{position:fixed;inset:auto;margin:0;width:min(230px,94vw);max-height:calc(100dvh - 16px);box-sizing:border-box;padding:6px;border:1px solid #ffffff20;border-radius:15px;background:#1b1b22;color:#fafafa;box-shadow:0 14px 42px #0009}
+.status-options button{display:grid;grid-template-columns:14px 1fr 18px;align-items:center;gap:0 8px;text-align:left;font-family:inherit;font-size:14px;font-weight:600;color:inherit;background:none;border:0;width:100%;min-height:42px;padding:10px;border-radius:9px;cursor:pointer}
+.status-options button:hover,.status-options button:focus-visible{background:#ffffff12;outline:1px solid #ffffff40;outline-offset:-1px}
+.status-options button[aria-pressed=true]{background:#ffffff16}
+.status-options button[aria-pressed=true]:after{content:'✓';grid-column:3;grid-row:1}
+.status-options small{grid-column:2/4;font-size:12px;color:#bbbcc8;margin-top:3px;font-weight:400}
+.status-options button[data-status=auto]:before{content:'↻';font-size:17px}
+.status-options button:not([data-status=auto]):before{content:'';width:8px;height:8px;border-radius:50%;background:#999eaf}
+.status-options button[data-status=watching]:before{background:#60a5fa}
+.status-options button[data-status=finished]:before{background:#40ca91}
+@media(max-width:600px){#watchlist-grid .list-choice{font-size:11px;padding:0 2px;gap:4px;min-height:40px}}
+</style>
 </head>
 
 <body>
@@ -4581,7 +4613,7 @@ nav.scrolled {
           <div style="display:flex; gap:12px;">
             <button class="btn btn-primary" id="modal-play-btn">▶ Play</button>
             <button class="btn btn-secondary" id="modal-watchlist-btn">➕ Add to List</button>
-            <select class="input-base watchlist-status" id="modal-watchlist-status" aria-label="My List status" hidden></select>
+            <button type="button" class="list-choice" id="modal-watchlist-status" hidden></button>
           </div>
         </div>
       </div>
@@ -4609,8 +4641,7 @@ nav.scrolled {
       <button class="modal-close" onclick="closeActorDetails()">&times;</button>
       <div class="modal-header"
         style="display: flex; gap: 40px; padding: 40px; align-items: flex-start; min-height: unset;">
-        <img id="actor-profile-img" src="" style="width: 200px; border-radius: 8px; object-fit: cover; flex-shrink: 0;"
-          onerror="this.style.opacity=0">
+        <img id="actor-profile-img" alt="" hidden style="width: 200px; border-radius: 8px; object-fit: cover; flex-shrink: 0;">
         <div class="modal-header-content" style="text-shadow: none;">
           <h2 id="actor-name" style="font-size:36px; margin-bottom:8px;"></h2>
           <div id="actor-meta" style="font-size:14px; color:var(--muted); margin-bottom:16px;"></div>
@@ -7211,12 +7242,78 @@ function filterWatchlist(filter) {
   loadWatchlist();
 }
 
-function populateWatchStatus(select, item) {
+function populateWatchStatus(button, item) {
   const status = StreamUI.watchStatus(item);
-  select.replaceChildren(new Option('Automatic · ' + StreamUI.watchStatuses[status], 'auto'),
-    ...Object.entries(StreamUI.watchStatuses).map(([key, label]) => new Option(label, key)));
-  select.value = item.manualStatus ? status : 'auto';
-  select.onchange = () => setWatchStatus(item, select.value, select.id);
+  const label = StreamUI.watchStatuses[status];
+  const active = item.manualStatus ? status : 'auto';
+  button.dataset.status = status;
+  button.textContent = label;
+  button.setAttribute('aria-label', (item.title || 'Title') + ', ' + label + (item.manualStatus ? '' : ', automatic') + '. Change status');
+  button.setAttribute('aria-expanded', 'false');
+  button.onclick = () => {
+    const previous = document.querySelector('.status-options');
+    if (previous) {
+      const same = previous.previousElementSibling === button;
+      previous.hidePopover();
+      previous.remove();
+      if (same) return;
+    }
+    const menu = document.createElement('div');
+    menu.className = 'status-options';
+    menu.popover = 'auto';
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'My List status');
+    for (const [key, name] of Object.entries({auto:'Automatic', ...StreamUI.watchStatuses})) {
+      const option = document.createElement('button');
+      option.type = 'button';
+      option.dataset.status = key;
+      option.setAttribute('aria-pressed', key === active);
+      option.textContent = name;
+      if (key === 'auto') {
+        const hint = document.createElement('small');
+        hint.textContent = 'Follow playback progress';
+        option.append(hint);
+      }
+      option.onclick = () => {
+        menu.hidePopover();
+        setWatchStatus(item, key, button.id);
+      };
+      menu.append(option);
+    }
+    button.after(menu);
+    const close = () => menu.hidePopover();
+    menu.addEventListener('beforetoggle', event => {
+      if (event.newState !== 'closed') return;
+      button.setAttribute('aria-expanded', 'false');
+      window.removeEventListener('resize', close);
+      document.removeEventListener('scroll', onScroll, true);
+      queueMicrotask(() => menu.remove());
+    });
+    function onScroll(event) { if (event.target !== menu) close(); }
+    menu.onkeydown = event => {
+      const options = [...menu.children];
+      const i = options.indexOf(document.activeElement);
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        event.preventDefault();
+        close();
+        button.focus();
+      } else if (['ArrowUp','ArrowDown'].includes(event.key)) {
+        event.preventDefault();
+        options[(i + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length].focus();
+      }
+    };
+    menu.onfocusout = event => { if (event.relatedTarget && !menu.contains(event.relatedTarget) && menu.matches(':popover-open')) close(); };
+    menu.showPopover();
+    button.setAttribute('aria-expanded', 'true');
+    const rect = button.getBoundingClientRect();
+    menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - menu.offsetWidth - 8)) + 'px';
+    const y = rect.bottom + menu.offsetHeight + 12 <= innerHeight ? rect.bottom + 4 : rect.top - menu.offsetHeight - 4;
+    menu.style.top = Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px';
+    menu.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    window.addEventListener('resize', close);
+    document.addEventListener('scroll', onScroll, true);
+  };
 }
 
 function setWatchStatus(item, status, controlId) {
@@ -7260,12 +7357,12 @@ function loadWatchlist() {
     card.querySelector('.card-info').style.opacity = '1';
     const wrapper = document.createElement('div');
     wrapper.className = 'watchlist-item';
-    const select = document.createElement('select');
-    select.className = 'input-base watchlist-status';
-    select.id = 'watchlist-status-' + item.type + '-' + item.id;
-    select.setAttribute('aria-label', 'My List status for ' + (item.title || 'untitled'));
-    populateWatchStatus(select, item);
-    wrapper.append(card, select);
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.className = 'list-choice';
+    control.id = 'watchlist-status-' + item.type + '-' + item.id;
+    populateWatchStatus(control, item);
+    wrapper.append(card, control);
     return wrapper;
   }));
   const empty = document.getElementById('watchlist-empty');
@@ -7478,9 +7575,12 @@ async function showActorDetails(personId) {
   actorCredits.innerHTML = "";
   actorCredits.scrollLeft = 0;
 
-  document.getElementById('actor-profile-img').src = "";
+  const portrait = document.getElementById('actor-profile-img').cloneNode(false);
+  portrait.hidden = true;
+  portrait.removeAttribute('src');
+  document.getElementById('actor-profile-img').replaceWith(portrait);
 
-  const p = await tmdb(`/person/${personId}`, { append_to_response: 'combined_credits' });
+  const p = await tmdb(`/person/${personId}`, { append_to_response: 'combined_credits,images' });
   if (requestId !== actorRequestId) return;
   if (!p) { document.getElementById('actor-name').textContent = 'Could not load this person'; document.getElementById('actor-bio').textContent = 'Check your connection and try again.'; return; }
 
@@ -7493,7 +7593,15 @@ async function showActorDetails(personId) {
 
   document.getElementById('actor-meta').textContent = `${bday}${deathday}${place}${knownFor}`;
   document.getElementById('actor-bio').textContent = p.biography || "No biography available.";
-  document.getElementById('actor-profile-img').src = p.profile_path ? IMG + p.profile_path : 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  portrait.alt = p.name;
+  const paths = [...new Set([p.profile_path, ...(p.images?.profiles || []).map(photo => photo.file_path)].filter(Boolean))].slice(0, 3);
+  const sources = paths.flatMap(path => ['w185', 'original'].map(size => 'https://image.tmdb.org/t/p/' + size + path));
+  portrait.onload = () => { portrait.hidden = false; };
+  function tryPortrait() {
+    if (requestId === actorRequestId && sources.length) portrait.src = sources.shift();
+  }
+  portrait.onerror = tryPortrait;
+  tryPortrait();
 
   if (p.combined_credits && p.combined_credits.cast) {
     const sortedCredits = p.combined_credits.cast.sort((a, b) => b.popularity - a.popularity).slice(0, 20);
