@@ -4,7 +4,7 @@
 <head>
   <!-- 1. Content Security Policy (CSP) -->
   <meta http-equiv="Content-Security-Policy"
-    content="script-src 'self' 'unsafe-inline' https://api.themoviedb.org https://api.allorigins.win https://unpkg.com; worker-src 'none'; object-src 'none';">
+    content="script-src 'self' 'unsafe-inline' https://api.themoviedb.org https://api.allorigins.win https://unpkg.com https://static.cloudflareinsights.com; worker-src 'none'; object-src 'none';">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Stream Local — Premium Streaming</title>
@@ -8353,6 +8353,9 @@ function switchView(view) {
 
 </script>
 
+  <!-- Cloudflare Web Analytics -->
+  <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "742516019bb54ff9bf4a1624fec6fc91"}'></script>
+  <!-- End Cloudflare Web Analytics -->
 </body>
 
 </html>
