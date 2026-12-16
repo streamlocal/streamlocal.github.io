@@ -6159,18 +6159,62 @@ function getSkipTimeout() {
 const ADBLOCK_URL = 'https://chromewebstore.google.com/detail/adblock-%E2%80%94-block-ads-acros/gighmmpiobklfepjocnamgkkbiglidom?hl=en-US';
 
 function checkAnnouncements() {
-  const sawSports = localStorage.getItem('sl_saw_sports_announce');
-  const sawAdblock = localStorage.getItem('sl_saw_adblock_announce');
-
-  if (!sawSports) {
-    showAnnouncement('sports');
-  } else if (!sawAdblock && !isMobile()) {
-    showAnnouncement('adblock');
-  }
+  try {
+    if (!localStorage.getItem('sl_saw_sports_announce')) {
+      showAnnouncement('sports');
+    } else {
+      maybeRecommendBlocker();
+    }
+  } catch { /* Avoid repeated prompts if storage is unavailable. */ }
 }
 
-function isMobile() {
-  return window.innerWidth < 1024 || 'ontouchstart' in window;
+function canRecommendBlocker() {
+  return window.innerWidth >= 1024 && !('ontouchstart' in window) &&
+    !document.cookie.split(';').some(c => c.trim() === 'sl_blocker_notice=1') &&
+    !sessionStorage.getItem('sl_blocker_notice');
+}
+
+// Only recommend when both local checks succeed. Never contact an ad network.
+function checkLocalScript() {
+  return new Promise(resolve => {
+    const script = document.createElement('script');
+    const finish = ok => {
+      clearTimeout(timer);
+      script.remove();
+      resolve(ok);
+    };
+    const timer = setTimeout(() => finish(false), 2500);
+    script.onload = () => finish(script.dataset.loaded === '1');
+    script.onerror = () => finish(false);
+    script.src = './ads.js';
+    document.head.appendChild(script);
+  });
+}
+
+async function maybeRecommendBlocker() {
+  const bait = document.createElement('div');
+  try {
+    if (!canRecommendBlocker() || !navigator.onLine) return;
+    bait.className = 'adsbox ad-banner ad-placement pub_300x250';
+    bait.setAttribute('aria-hidden', 'true');
+    bait.style.cssText = 'position:absolute;left:-10000px;top:0;width:2px;height:2px;pointer-events:none';
+    document.body.appendChild(bait);
+    const [loaded] = await Promise.all([
+      checkLocalScript(), new Promise(resolve => setTimeout(resolve, 400))
+    ]);
+    const style = getComputedStyle(bait);
+    if (!loaded || !bait.offsetWidth || !bait.offsetHeight ||
+        style.visibility !== 'visible' || style.opacity === '0' ||
+        !canRecommendBlocker() || !navigator.onLine ||
+        document.querySelector('.announce-overlay.open')) return;
+
+    // A session cookie covers other tabs. Session storage also covers reloads
+    // when cookies are disabled. Ignore the old permanent dismissal flag.
+    sessionStorage.setItem('sl_blocker_notice', '1');
+    document.cookie = 'sl_blocker_notice=1; Path=/; SameSite=Lax; Secure';
+    showAnnouncement('adblock');
+  } catch { /* Inconclusive check, leave the page alone. */ }
+  finally { bait.remove(); }
 }
 
 function showAnnouncement(type) {
@@ -6200,7 +6244,7 @@ function showAnnouncement(type) {
         we highly recommend using an ad blocker.
       </div>
       <div class="announce-actions">
-        <a class="announce-link-btn" href="${ADBLOCK_URL}" target="_blank" rel="noopener">
+        <a class="announce-link-btn" onclick="dismissAnnouncement('adblock')" href="${ADBLOCK_URL}" target="_blank" rel="noopener">
           Get AdBlock
         </a>
         <button class="btn btn-secondary" onclick="dismissAnnouncement('adblock')">No thanks</button>
@@ -6219,13 +6263,8 @@ function dismissAnnouncement(type) {
 
   const t = type || overlay._type || 'sports';
   if (t === 'sports') {
-    localStorage.setItem('sl_saw_sports_announce', '1');
-    // After sports popup, check if adblock should show next
-    if (!localStorage.getItem('sl_saw_adblock_announce') && !isMobile()) {
-      setTimeout(() => showAnnouncement('adblock'), 400);
-    }
-  } else if (t === 'adblock') {
-    localStorage.setItem('sl_saw_adblock_announce', '1');
+    try { localStorage.setItem('sl_saw_sports_announce', '1'); } catch { return; }
+    maybeRecommendBlocker();
   }
 }
 
@@ -8282,7 +8321,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWatchlist();
   loadPlaybackSettings();
 
-  // Announcements remain available without interrupting the first visit.
+  setTimeout(checkAnnouncements, 800);
 
   document.getElementById('theme-select').value = savedTheme;
   document.getElementById('style-select').value = savedStyle;
