@@ -4,6 +4,8 @@
 
 A browser interface for discovering movies, TV shows, and live sports. This GitHub Pages version uses its own dedicated Supabase backend (`pgpmhrziivpojomnzkav`) for username accounts and cloud sync.
 
+![Stream Local Home Page](docs/screenshots/home.png)
+
 ## Features
 
 - Dark and Light modes with Classic, Glassy · Mac, Redesign, and Editorial styles. Saved Chill preferences migrate to Dark.
