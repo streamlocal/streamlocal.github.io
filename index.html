@@ -5124,7 +5124,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 
-<script src="playback.js?v=20261115"></script>
+<script src="playback.js?v=20261220"></script>
 <script>
 /* ===== STYLE & THEME SETUP ===== */
 let savedStyle = StreamUI.styles.includes(localStorage.getItem('aether_v2_style')) ? localStorage.getItem('aether_v2_style') : 'new';
@@ -5963,8 +5963,8 @@ function readSourceSetting(key, fallback) {
 }
 
 function persistSourceCatalog(catalog) {
-  const previous = Number(localStorage.getItem('sl_sources_revision')) || 0;
-  if (previous < catalog.revision && DEFAULT_SOURCES.some(src => src.name === localStorage.getItem('aether_v2_last_source'))) {
+  const last = localStorage.getItem('aether_v2_last_source');
+  if (last && !catalog.sources.some(src => src.name === last)) {
     localStorage.removeItem('aether_v2_last_source');
   }
   localStorage.setItem('aether_v4_sources', JSON.stringify(catalog.sources));

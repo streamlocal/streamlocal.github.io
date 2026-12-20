@@ -6,42 +6,50 @@
   'use strict';
 
   // Increase this when changing the managed catalog. Saved custom entries survive updates.
-  const revision = 20261021;
+  const revision = 20261220;
   const defaults = [
-    { id: 'cinesrc', name: 'CineSrc', added: revision, movie: 'https://cinesrc.st/embed/movie/{id}?autoplay=true&autonext=false', tv: 'https://cinesrc.st/embed/tv/{id}?s={s}&e={e}&autoplay=true&autonext=false' },
-    { id: 'moviesapi', name: 'MoviesAPI', added: revision, movie: 'https://moviesapi.to/movie/{id}', tv: 'https://moviesapi.to/tv/{id}/{s}/{e}' },
-    { id: 'vixsrc', name: 'VixSrc', added: revision, movie: 'https://vixsrc.to/movie/{id}?lang=en&autoplay=true', tv: 'https://vixsrc.to/tv/{id}/{s}/{e}?lang=en&autoplay=true' },
-    { id: 'videasy', name: 'VidEasy', added: 0, movie: 'https://player.videasy.net/movie/{id}?autoplay=1', tv: 'https://player.videasy.net/tv/{id}/{s}/{e}?autoplay=1' },
+    { id: 'cinesrc', name: 'CineSrc', added: 20261021, movie: 'https://cinesrc.st/embed/movie/{id}?autoplay=true&autonext=false', tv: 'https://cinesrc.st/embed/tv/{id}?s={s}&e={e}&autoplay=true&autonext=false' },
+    { id: 'bingeapi', name: 'BingeAPI', added: revision, movie: 'https://bingeapi.st/embed/movie/{id}', tv: 'https://bingeapi.st/embed/tv/{id}/{s}/{e}?autonext=0' },
     { id: '111movies', name: '111Movies', added: 0, movie: 'https://111movies.net/movie/{id}?autoplay=1', tv: 'https://111movies.net/tv/{id}/{s}/{e}?autoplay=1' },
+    { id: 'vidapi', name: 'VidAPI', added: revision, movie: 'https://vaplayer.ru/embed/movie/{id}', tv: 'https://vaplayer.ru/embed/tv/{id}/{s}/{e}' },
+    { id: 'vidsrc-sh', name: 'VidSrc.sh', added: revision, movie: 'https://vidsrc.sh/embed/movie/{id}', tv: 'https://vidsrc.sh/embed/tv/{id}/{s}/{e}' },
     { id: 'vidcore', name: 'VidCore', added: 0, movie: 'https://www.vidcore.org/embed/movie/{id}', tv: 'https://www.vidcore.org/embed/tv/{id}/{s}/{e}' },
     { id: 'autoembed', name: 'AutoEmbed', added: 0, movie: 'https://autoembed.co/movie/tmdb/{id}', tv: 'https://autoembed.co/tv/tmdb/{id}-{s}-{e}' },
-    { id: '2embed-cc', name: '2Embed.cc', added: 0, movie: 'https://www.2embed.cc/embed/{id}', tv: 'https://www.2embed.cc/embedtv/{id}&s={s}&e={e}' },
-    { id: '2embed-skin', name: '2Embed.Skin', added: 0, movie: 'https://www.2embed.skin/embed/{id}', tv: 'https://www.2embed.skin/embedtv/{id}&s={s}&e={e}' },
-    { id: 'multiembed', name: 'MultiEmbed', added: 0, movie: 'https://multiembed.mov/?video_id={id}&tmdb=1', tv: 'https://multiembed.mov/?video_id={id}&tmdb=1&s={s}&e={e}' },
-    { id: 'vidsrc-wtf', name: 'VidSrc WTF', added: 0, movie: 'https://www.vidsrc.wtf/api/3/movie/?id={id}', tv: 'https://vidsrc.wtf/api/3/tv/?id={id}&s={s}&e={e}' }
+    { id: 'multiembed', name: 'MultiEmbed', added: 0, movie: 'https://multiembed.mov/?video_id={id}&tmdb=1', tv: 'https://multiembed.mov/?video_id={id}&tmdb=1&s={s}&e={e}' }
   ];
+
+  // Older exports didn't include IDs. Match their exact preset URLs, never a name alone.
+  const retired = [
+    { id: 'moviesapi', name: 'MoviesAPI', movie: 'https://moviesapi.to/movie/{id}', tv: 'https://moviesapi.to/tv/{id}/{s}/{e}' },
+    { id: 'vixsrc', name: 'VixSrc', movie: 'https://vixsrc.to/movie/{id}?lang=en&autoplay=true', tv: 'https://vixsrc.to/tv/{id}/{s}/{e}?lang=en&autoplay=true' },
+    { id: 'videasy', name: 'VidEasy', movie: 'https://player.videasy.net/movie/{id}?autoplay=1', tv: 'https://player.videasy.net/tv/{id}/{s}/{e}?autoplay=1' },
+    { id: '2embed-cc', name: '2Embed.cc', movie: 'https://www.2embed.cc/embed/{id}', tv: 'https://www.2embed.cc/embedtv/{id}&s={s}&e={e}' },
+    { id: '2embed-skin', name: '2Embed.Skin', movie: 'https://www.2embed.skin/embed/{id}', tv: 'https://www.2embed.skin/embedtv/{id}&s={s}&e={e}' },
+    { id: 'vidsrc-wtf', name: 'VidSrc WTF', movie: 'https://www.vidsrc.wtf/api/3/movie/?id={id}', tv: 'https://vidsrc.wtf/api/3/tv/?id={id}&s={s}&e={e}' }
+  ];
+
+  function matchesPreset(item, source) {
+    return item.id === source.id ||
+      (item.name === source.name && item.movie === source.movie && item.tv === source.tv);
+  }
 
   function validSource(value) {
     if (!value || typeof value.name !== 'string' || !value.name.trim()) return false;
     return ['movie', 'tv'].some(key => typeof value[key] === 'string' && /^https?:\/\//i.test(value[key]));
   }
 
-  function managedSource(source) {
-    return defaults.find(item => item.id === source.id ||
-      (item.name === source.name && item.movie === source.movie && item.tv === source.tv));
-  }
-
   function migrateSources(saved, options = {}) {
     const previous = Number(options.revision) || 0;
     const removed = new Set(Array.isArray(options.removed) ? options.removed.filter(id => typeof id === 'string') : []);
-    if (!Array.isArray(saved) || saved.length === 0) {
+    if (!Array.isArray(saved) || !saved.some(validSource)) {
       return { revision, removed: [], sources: defaults.map(item => ({ ...item })) };
     }
     const seen = new Set();
     const sources = [];
     for (const source of saved) {
       if (!validSource(source)) continue;
-      const managed = managedSource(source);
+      if (retired.some(item => matchesPreset(item, source))) continue;
+      const managed = defaults.find(item => matchesPreset(item, source));
       const next = managed ? { ...managed } : { name: source.name.trim(),
         movie: typeof source.movie === 'string' && /^https?:\/\//i.test(source.movie) ? source.movie : '',
         tv: typeof source.tv === 'string' && /^https?:\/\//i.test(source.tv) ? source.tv : '' };
@@ -52,18 +60,29 @@
       if (managed) removed.delete(managed.id);
       sources.push(next);
     }
-    if (!sources.length) return { revision, removed: [], sources: defaults.map(item => ({ ...item })) };
     // Existing omissions are intentional; only genuinely new catalog entries are added.
     for (const item of defaults) {
       if (!seen.has(item.id) && item.added <= previous) removed.add(item.id);
     }
     const additions = defaults.filter(item => item.added > previous && !seen.has(item.id) && !removed.has(item.id));
-    return { revision, removed: [...removed], sources: [...additions.map(item => ({ ...item })), ...sources] };
+    // Insert each replacement after its nearest surviving predecessor, without
+    // reordering saved entries or overriding a custom first choice.
+    for (const item of additions) {
+      const predecessors = defaults.slice(0, defaults.indexOf(item)).reverse();
+      const anchor = predecessors.find(p => sources.some(s => s.id === p.id));
+      const firstManaged = sources.findIndex(s => s.id);
+      const index = anchor ? sources.findIndex(s => s.id === anchor.id) + 1
+        : firstManaged < 0 ? sources.length : firstManaged;
+      sources.splice(index, 0, { ...item });
+    }
+    if (!sources.length) return { revision, removed: [], sources: defaults.map(item => ({ ...item })) };
+    return { revision, removed: [...removed], sources };
   }
 
   function providerFor(url) {
     try {
       const hostname = new URL(url).hostname;
+      if (hostname === 'bingeapi.st') return 'bingeapi';
       if (hostname === 'cinesrc.st') return 'cinesrc';
       if (hostname === 'moviesapi.to') return 'moviesapi';
       if (hostname === 'vixsrc.to') return 'vixsrc';
@@ -83,6 +102,16 @@
         return { type, season: data.season, episode: data.episode, internal: data.internalNavigation === true };
       }
       return { type, time: data.currentTime, duration: data.duration };
+    }
+    if (provider === 'bingeapi' && data.source === 'bingeapi_player') {
+      if (data.event === 'duration' && Number.isFinite(data.info) && data.info > 0) {
+        return { type: 'duration', duration: data.info };
+      }
+      if (data.event === 'time') return { type: 'timeupdate', time: data.info };
+      if (['play', 'pause', 'ended'].includes(data.event)) return { type: data.event };
+      // A single failed mirror is recoverable inside the player. The monitor
+      // still times out if playback never starts or stops progressing.
+      return null;
     }
     if (provider === 'moviesapi' && data.source === 'moviesapi-player') {
       return { type: data.event, time: data.currentTime, duration: data.duration };
@@ -141,6 +170,8 @@
       if (!active || !active.loaded || event.source !== active.frame.contentWindow || event.origin !== active.origin) return;
       const data = decodeEvent(active.provider, event.data, active.media);
       if (!data) return;
+      if (data.type === 'duration') { active.duration = data.duration; return; }
+      if (data.type === 'timeupdate' && active.duration) data.duration = active.duration;
       if (data.type === 'error') { error(); return; }
       if (data.type === 'nextepisode') {
         if (active.media.type !== 'tv' || !Number.isInteger(data.season) || data.season < 0 ||

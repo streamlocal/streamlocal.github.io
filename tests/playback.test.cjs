@@ -10,20 +10,30 @@ const legacy = playback.defaults.filter(source => source.added === 0).map(({ nam
 const custom = { name: 'My server', movie: 'https://custom.example/movie/{id}', tv: '' };
 
 test('old saved lists gain the new leaders, retain custom sources and intentional omissions', () => {
-  const result = playback.migrateSources([legacy[1], custom]);
-  assert.deepEqual(result.sources.slice(0, 3).map(source => source.id), ['cinesrc', 'moviesapi', 'vixsrc']);
-  assert.equal(result.sources[3].id, '111movies');
-  assert.deepEqual(result.sources[4], custom);
-  assert.ok(result.removed.includes('videasy'));
-  assert.equal(result.sources.filter(source => source.id === 'videasy').length, 0);
+  const result = playback.migrateSources([legacy.find(s => s.name === '111Movies'), custom]);
+  assert.deepEqual(result.sources.map(s => s.id || s.name),
+    ['cinesrc','bingeapi','111movies','vidapi','vidsrc-sh',custom.name]);
+  assert.ok(result.removed.includes('vidcore'));
   assert.deepEqual(playback.migrateSources(result.sources, result), result);
 });
 
+test('previous catalog upgrades once and drops retired presets with or without IDs', () => {
+  const retired = { name: 'MoviesAPI', movie: 'https://moviesapi.to/movie/{id}', tv: 'https://moviesapi.to/tv/{id}/{s}/{e}' };
+  const old = playback.defaults.filter(s => s.added !== playback.revision);
+  const saved = [old[0], retired, {...custom, id: 'videasy'}, ...old.slice(1)];
+  const upgraded = playback.migrateSources(saved, {revision: 20261021});
+  assert.deepEqual(upgraded.sources, playback.defaults);
+  assert.deepEqual(playback.migrateSources(upgraded.sources, upgraded), upgraded);
+  const partial = playback.migrateSources([custom, retired, old[0]], {revision: 20261021, removed: ['111movies']});
+  assert.deepEqual(partial.sources.map(s => s.id || s.name), [custom.name,'cinesrc','bingeapi','vidapi','vidsrc-sh']);
+  assert.ok(partial.removed.includes('111movies'));
+});
+
 test('current user order and deletions survive reloads, and malformed profiles recover', () => {
-  const sources = [custom, playback.defaults[2], ...legacy];
-  const result = playback.migrateSources(sources, { revision: playback.revision, removed: ['cinesrc', 'moviesapi'] });
+  const sources = [custom, playback.defaults.find(s => s.id === 'vidapi'), ...legacy];
+  const result = playback.migrateSources(sources, { revision: playback.revision, removed: ['cinesrc', 'bingeapi'] });
   assert.deepEqual(result.sources[0], custom);
-  assert.equal(result.sources[1].id, 'vixsrc');
+  assert.equal(result.sources[1].id, 'vidapi');
   assert.equal(result.sources.some(source => source.id === 'cinesrc'), false);
   for (const saved of [null, {}, [], [null, 42, { name: 'broken' }]]) {
     assert.equal(playback.migrateSources(saved).sources[0].id, 'cinesrc');
@@ -49,13 +59,13 @@ function clock() {
 }
 
 function fixture(host = 'cinesrc.st', config = {}) {
-  const timer = clock(), failures = [], states = [];
+  const timer = clock(), failures = [], states = [], updates = [];
   const frame = { contentWindow: {} };
-  const monitor = playback.createMonitor({ ...timer, onFailure: reason => failures.push(reason), onState: state => states.push(state) });
+  const monitor = playback.createMonitor({ ...timer, onProgress: data => updates.push(data), onFailure: reason => failures.push(reason), onState: state => states.push(state) });
   monitor.start({ url: `https://${host}/movie/123`, media: { id: 123 }, frame, timeout: 8000, autoSkip: true, ...config });
   function send(data, overrides = {}) { monitor.message({ source: frame.contentWindow, origin: `https://${host}`, data, ...overrides }); }
   function progress(time) { send({ type: 'cinesrc:timeupdate', currentTime: time, duration: 3600 }); }
-  return { timer, failures, states, frame, monitor, send, progress };
+  return { timer, failures, states, updates, frame, monitor, send, progress };
 }
 
 test('a loaded iframe with no video still times out for an observable provider', () => {
@@ -104,6 +114,22 @@ test('timeout Off and auto-skip Off disable automatic deadlines', () => {
     const f = fixture('cinesrc.st', config); f.monitor.loaded(); f.timer.tick(60000);
     assert.equal(f.failures.length, 0);
   }
+});
+
+test('BingeAPI tracks duration and advancing time, ignores unrelated messages and respects pause', () => {
+  const f = fixture('bingeapi.st');
+  f.monitor.loaded();
+  const send = (event, info) => f.send({source:'bingeapi_player', event, info});
+  send('duration', 120);
+  send('time', 1);
+  f.send({source:'other', event:'time', info:2});
+  assert.ok(!f.states.includes('playing'));
+  send('time', 3);
+  assert.ok(f.states.includes('playing'));
+  assert.deepEqual(f.updates, [{type:'timeupdate', time:3, duration:120}]);
+  send('pause', null);
+  f.timer.tick(60000);
+  assert.equal(f.failures.length, 0);
 });
 
 test('MoviesAPI and VixSrc event formats are accepted only for the active media', () => {
@@ -249,5 +275,5 @@ test('real automatic fallback tries each source once, stops, and does not rememb
 test('renamed/custom endpoints are retained instead of being replaced by a same-name default', () => {
   const source = { ...custom, name: 'VidEasy' };
   const result = playback.migrateSources([source]);
-  assert.deepEqual(result.sources.at(-1), source);
+  assert.deepEqual(result.sources[0], source);
 });
