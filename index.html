@@ -7855,7 +7855,9 @@ const playbackMonitor = StreamPlayback.createMonitor({
     if (state === 'playing' && SOURCES[currentSrc]) localStorage.setItem('aether_v2_last_source', SOURCES[currentSrc].name);
     if (state === 'paused') flushWatchProgress(true);
     if (state === 'ended') recordWatchProgress(0, 100, true);
-    showPlaybackNotice(message, state === 'unverified' ? skipSource : null);
+    // Some embeds never report playback, even while video is running.
+    const hintDuration = state === 'ready' ? 3000 : state === 'unverified' ? 5000 : 0;
+    showPlaybackNotice(message, state === 'unverified' ? skipSource : null, hintDuration);
   },
   onProgress(data) {
     const progress = Number.isFinite(data.duration) && data.duration > 0 ? Math.min(100, data.time / data.duration * 100) : null;
@@ -7881,8 +7883,12 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushWatchProgress(true);
 });
 
-function showPlaybackNotice(message, action = null) {
+function showPlaybackNotice(message, action = null, duration = 0) {
   const notice = document.getElementById('playback-status');
+  clearTimeout(notice.hideTimer);
+  if (message && duration > 0) {
+    notice.hideTimer = setTimeout(() => showPlaybackNotice(''), duration);
+  }
   notice.textContent = message;
   notice.style.display = message ? 'block' : 'none';
   if (action) {
