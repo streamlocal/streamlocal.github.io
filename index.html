@@ -4947,9 +4947,9 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
             <span style="font-size:14px;">Source skip timeout</span>
             <select id="setting-skip-timeout" class="input-base" style="width:auto; padding:4px 10px; font-size:13px;" onchange="setSkipTimeout(parseInt(this.value))">
               <option value="5000">5s</option>
-              <option value="8000" selected>8s</option>
+              <option value="8000">8s</option>
               <option value="12000">12s</option>
-              <option value="20000">20s</option>
+              <option value="20000" selected>20s</option>
               <option value="0">Off</option>
             </select>
           </div>
@@ -5590,7 +5590,7 @@ function getAppData() {
     searches: (() => { try { return JSON.parse(localStorage.getItem('sl_search_recents')) || []; } catch(e) { return []; } })(),
     remember_source: localStorage.getItem('sl_remember_source') !== 'false',
     auto_skip: localStorage.getItem('sl_auto_skip') !== 'false',
-    skip_timeout: [0, 5000, 8000, 12000, 20000].includes(skipRaw) ? skipRaw : 8000,
+    skip_timeout: [0, 5000, 8000, 12000, 20000].includes(skipRaw) ? skipRaw : 20000,
     tmdb_key: localStorage.getItem('tmdb_key') || ''
   };
 }
@@ -6152,7 +6152,7 @@ function getAutoSkip() {
 
 function getSkipTimeout() {
   const value = Number.parseInt(localStorage.getItem('sl_skip_timeout'), 10);
-  return [0, 5000, 8000, 12000, 20000].includes(value) ? value : 8000;
+  return [0, 5000, 8000, 12000, 20000].includes(value) ? value : 20000;
 }
 
 /* ===== ANNOUNCEMENT POPUPS ===== */
@@ -6168,10 +6168,38 @@ function checkAnnouncements() {
   } catch { /* Avoid repeated prompts if storage is unavailable. */ }
 }
 
+const blockerFirstShown = 'sl_blocker_first_shown';
+const blockerDone = 'sl_saw_adblock_announce';
+
 function canRecommendBlocker() {
-  return window.innerWidth >= 1024 && !('ontouchstart' in window) &&
-    !document.cookie.split(';').some(c => c.trim() === 'sl_blocker_notice=1') &&
-    !sessionStorage.getItem('sl_blocker_notice');
+  if (window.innerWidth < 1024 || 'ontouchstart' in window || localStorage.getItem(blockerDone)) return false;
+  const first = localStorage.getItem(blockerFirstShown);
+  if (first !== null) return Date.now() - Number(first) >= 24 * 60 * 60 * 1000;
+
+  // Honor an existing session reminder from before the permanent limit.
+  if (document.cookie.split(';').some(c => c.trim() === 'sl_blocker_notice=1') ||
+      sessionStorage.getItem('sl_blocker_notice')) {
+    localStorage.setItem(blockerDone, '1');
+    return false;
+  }
+  return true;
+}
+
+function showBlockerIfDue() {
+  if (!canRecommendBlocker() || !navigator.onLine || document.hidden ||
+      document.querySelector('.announce-overlay.open')) return;
+  // Count on display so closing the tab also counts. Skip if storage fails.
+  if (localStorage.getItem(blockerFirstShown) === null) {
+    localStorage.setItem(blockerFirstShown, String(Date.now()));
+  } else {
+    localStorage.setItem(blockerDone, '1');
+  }
+  showAnnouncement('adblock');
+}
+
+function acceptBlockerLink() {
+  try { localStorage.setItem(blockerDone, '1'); } catch {}
+  dismissAnnouncement('adblock');
 }
 
 // Only recommend when both local checks succeed. Never contact an ad network.
@@ -6208,11 +6236,8 @@ async function maybeRecommendBlocker() {
         !canRecommendBlocker() || !navigator.onLine ||
         document.querySelector('.announce-overlay.open')) return;
 
-    // A session cookie covers other tabs. Session storage also covers reloads
-    // when cookies are disabled. Ignore the old permanent dismissal flag.
-    sessionStorage.setItem('sl_blocker_notice', '1');
-    document.cookie = 'sl_blocker_notice=1; Path=/; SameSite=Lax; Secure';
-    showAnnouncement('adblock');
+    if (navigator.locks) await navigator.locks.request(blockerFirstShown, showBlockerIfDue);
+    else showBlockerIfDue();
   } catch { /* Inconclusive check, leave the page alone. */ }
   finally { bait.remove(); }
 }
@@ -6244,7 +6269,7 @@ function showAnnouncement(type) {
         we highly recommend using an ad blocker.
       </div>
       <div class="announce-actions">
-        <a class="announce-link-btn" onclick="dismissAnnouncement('adblock')" href="${ADBLOCK_URL}" target="_blank" rel="noopener">
+        <a class="announce-link-btn" onclick="acceptBlockerLink()" onauxclick="if (event.button === 1) acceptBlockerLink()" href="${ADBLOCK_URL}" target="_blank" rel="noopener">
           Get AdBlock
         </a>
         <button class="btn btn-secondary" onclick="dismissAnnouncement('adblock')">No thanks</button>
