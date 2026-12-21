@@ -183,7 +183,7 @@ function watchFixture(type) {
   };
 }
 
-test('CineSrc movie positions save during playback, survive page exit, and restore only for CineSrc', () => {
+test('CineSrc movie positions save during playback, survive page exit, and restore with CineSrc parameters', () => {
   const f = watchFixture('movie');
   f.tick(180); f.tick(181.5);
   assert.equal(f.history()[0].position, 181.5);
@@ -276,4 +276,30 @@ test('renamed/custom endpoints are retained instead of being replaced by a same-
   const source = { ...custom, name: 'VidEasy' };
   const result = playback.migrateSources([source]);
   assert.deepEqual(result.sources[0], source);
+});
+
+test('BingeAPI seeks only once after a verified player message',()=>{
+  const calls=[], progress=[];
+  const frame={contentWindow:{postMessage:(...args)=>calls.push(args)}};
+  const monitor=playback.createMonitor({onState(){},onProgress:data=>progress.push(data.time)});
+  monitor.start({url:'https://bingeapi.st/embed/movie/13',frame,resume:125.7});
+  monitor.loaded();
+  function send(event,info,origin='https://bingeapi.st',source=frame.contentWindow){
+    monitor.message({source,origin,data:{source:'bingeapi_player',event,info}});
+  }
+  send('time',0,'https://example.org');
+  send('time',0,undefined,{});
+  assert.equal(calls.length,0);
+  send('duration',900);
+  send('time',1);send('time',2);send('time',125);send('time',126);
+  assert.deepEqual(calls,[[{source:'bingeapi_player_command',command:'seek',value:125},'https://bingeapi.st']]);
+  assert.deepEqual(progress,[126]);
+  monitor.stop();
+});
+test('VidCore starts from the correct episode and ignores another episode',()=>{
+  const f=watchFixture('tv');
+  f.tick(179); f.tick(180);
+  const idx=playback.defaults.findIndex(p=>p.id==='vidcore');
+  assert.equal(f.embed(idx).searchParams.get('startAt'),'180');
+  assert.equal(f.embed(idx,2,5).searchParams.has('startAt'),false);
 });

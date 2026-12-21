@@ -4672,6 +4672,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
     <div class="nav-links">
       <a class="nav-link active" id="nav-home" onclick="switchView('home')">Home</a>
       <a class="nav-link" id="nav-watchlist" onclick="switchView('watchlist')">My List</a>
+      <a class="nav-link" hidden id="nav-picks" onclick="switchView('picks')">✦ Picks</a>
       <a class="nav-link" id="nav-settings" onclick="switchView(&quot;settings&quot;)">Settings</a>
       <a class="nav-link" id="nav-sports" onclick="toggleSportsMode()">⚽ Sports</a>
     </div>
@@ -4877,6 +4878,45 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
   </div>
 
   <!-- SETTINGS VIEW -->
+<style>
+#nav-picks[hidden]{display:none!important}
+#nav-watchlist.drop-ready{outline:2px solid var(--accent);border-radius:8px;background:var(--card)}
+.cw-info{position:absolute;top:8px;left:8px;z-index:10;width:32px;height:32px;border-radius:50%;border:1px solid #ffffff77;color:white;background:#111c;cursor:pointer;font:bold 17px Georgia}
+.cw-info:hover,.cw-info:focus-visible{background:var(--accent)}
+#list-note{position:fixed;bottom:7vh;left:50%;transform:translateX(-50%);padding:12px 18px;z-index:5000;border-radius:10px;background:var(--card);box-shadow:0 4px 24px #0006}
+#list-note:empty{display:none}
+#view-picks{padding:clamp(135px,16vh,185px) 5vw 70px;max-width:1300px;margin:auto}
+#view-picks h1{font-size:clamp(28px,4vw,50px);letter-spacing:-.04em}
+.pick-form{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 12px}
+.pick-form input,.pick-form select,.pick-form button{border:1px solid #8886;background:var(--card);border-radius:9px;padding:12px;color:var(--text);font:inherit;min-width:0}
+.pick-form input{flex:1 1 240px}
+.pick-form button{background:var(--accent);color:white;cursor:pointer;font-weight:650}
+.pick-form button:disabled{opacity:.55;cursor:default}
+#view-picks p,#ai-admin p{font-size:14px;line-height:1.55;margin:8px 0;color:var(--muted)}
+#pick-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px;margin-top:28px}
+#pick-grid .media-card{width:100%;min-width:0;max-width:none;height:auto;aspect-ratio:2/3}
+#pick-grid .card-info{opacity:1}
+#ai-admin{padding:16px 24px;border-bottom:1px solid #8884}
+#admin-panel .modal-content{width:min(100%,850px);background:var(--bg)}
+@media(max-width:850px){
+#pick-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#navbar .nav-links:has(#nav-picks:not([hidden])){gap:4px;overflow-x:auto}
+#navbar .nav-links:has(#nav-picks:not([hidden])) .nav-link{font-size:11px;margin:0;padding:7px 2px;white-space:nowrap}
+#admin-panel{padding:10px}
+#admin-user-list{width:32%!important;padding:4px!important}
+#admin-user-detail{padding:10px!important;overflow-wrap:anywhere}
+}
+</style>
+<div role="status" id="list-note"></div>
+<div class="view" id="view-picks">
+<h1>What are you in the mood for?</h1>
+<form class="pick-form" id="pick-form">
+<select aria-label="Choose recommendations" id="pick-mode"><option>For you</option><option>Surprise me</option><option>New releases</option><option>Trending</option><option>From My List</option></select>
+<input id="pick-mood" maxlength="300" placeholder="A tense mystery with a clever ending…" aria-label="Mood or request">
+<button>Find picks</button></form>
+<p>Gemini uses your request, saved titles and recent viewing when you choose Find picks.</p>
+<p id="pick-status" role="status"></p><div id="pick-grid"></div>
+</div>
   <div id="view-settings" class="view" style="padding-top: 100px;">
     <div class="settings-container" style="max-width: 900px; margin: 0 auto;">
       <h2 style="margin-bottom: 24px; font-size: 32px;">Settings</h2>
@@ -5124,7 +5164,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 
-<script src="playback.js?v=20261220"></script>
+<script src="playback.js?v=20261220b"></script>
 <script>
 /* ===== STYLE & THEME SETUP ===== */
 let savedStyle = StreamUI.styles.includes(localStorage.getItem('aether_v2_style')) ? localStorage.getItem('aether_v2_style') : 'new';
@@ -5532,6 +5572,7 @@ function showAuthError(msg) {
 }
 
 function updateAuthUI(user) {
+  setTimeout(()=>window.syncPicks?.(),0);
   document.getElementById('auth-logged-out').style.display = user ? 'none' : 'block';
   document.getElementById('auth-logged-in').style.display = user ? 'block' : 'none';
   const migrationNotice = document.getElementById('auth-migration-notice');
@@ -5726,37 +5767,26 @@ async function forceSyncToServer() {
 }
 
 /* ===== ADMIN PANEL ===== */
-function getAdminKey() {
-  let key = localStorage.getItem('sl_admin_key');
-  if (!key) {
-    key = prompt('Enter Supabase service_role key for admin access:');
-    if (key && key.length > 20) {
-      localStorage.setItem('sl_admin_key', key);
-    }
-  }
-  return key;
-}
-
-async function openAdminPanel() {
+async function openAdminPanel(state) {
   const existing = document.getElementById('admin-panel');
   if (existing) { existing.remove(); return; }
 
   const overlay = document.createElement('div');
   overlay.id = 'admin-panel';
-  overlay.className = 'modal-overlay';
+  overlay.className = 'modal-overlay open'; overlay.setAttribute('role','dialog'); overlay.setAttribute('aria-label','Admin panel');
   overlay.style.cssText = 'z-index:7000; display:flex;';
   overlay.onclick = function(e) { if (e.target === this) { this.remove(); refreshScrollLock(); } };
 
   overlay.innerHTML = `
-    <div class="modal-content" style="max-width:800px; padding:0; overflow:hidden; max-height:85vh; display:flex; flex-direction:column;">
+    <div class="modal-content" style="max-width:850px; padding:0; overflow:auto; height:85vh; display:flex; flex-direction:column;">
       <div style="display:flex; justify-content:space-between; align-items:center; padding:20px 24px; border-bottom:1px solid rgba(255,255,255,0.06);">
         <div>
           <h2 style="margin:0; font-size:20px;">🛡️ Admin Panel</h2>
-          <p style="margin:2px 0 0; font-size:13px; color:var(--muted);">All registered users and their data</p>
+          <p style="margin:2px 0 0; font-size:13px; color:var(--muted);">Recommendations &amp; accounts</p>
         </div>
         <button class="modal-close" style="position:static;" aria-label="Close dialog" onclick="this.closest('.modal-overlay').remove(); refreshScrollLock()">&times;</button>
       </div>
-      <div style="display:flex; flex:1; overflow:hidden;">
+      <div id="ai-admin"></div><div id="admin-users" style="display:flex; flex:1; min-height:290px; overflow:hidden;">
         <div id="admin-user-list" style="width:240px; flex-shrink:0; border-right:1px solid rgba(255,255,255,0.06); overflow-y:auto; padding:12px;">
           <div style="text-align:center; padding:30px; color:var(--muted); font-size:13px;">Loading users...</div>
         </div>
@@ -5771,38 +5801,14 @@ async function openAdminPanel() {
   `;
 
   document.body.appendChild(overlay);
-  loadAdminUsers();
+  refreshScrollLock(); renderAIAdmin(state);
 }
 
 async function loadAdminUsers() {
   const list = document.getElementById('admin-user-list');
-  const key = getAdminKey();
-  if (!key || key.length < 20) {
-    list.innerHTML = '<div style="padding:20px; color:var(--accent); font-size:13px;">Need valid service_role key</div>';
-    return;
-  }
-
   try {
-    // Fetch app data and auth users in parallel
-    const [dataResp, authResp] = await Promise.all([
-      fetch(`${SUPABASE_URL}/rest/v1/user_data?select=*`, {
-        headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
-      }),
-      fetch(`${SUPABASE_URL}/rest/v1/user_emails?select=id,email`, {
-        headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
-      })
-    ]);
-
-    if (!dataResp.ok) throw new Error('Failed: ' + dataResp.status);
-    const users = await dataResp.json();
-    const authUsers = authResp.ok ? await authResp.json() : [];
-
-    // Build a map of user_id -> email
-    const emailMap = {};
-    (authUsers || []).forEach(au => {
-      emailMap[au.id] = au.email;
-    });
-
+    const {users}=await picksAPI('users');
+    const emailMap={};
     if (!users.length) {
       list.innerHTML = '<div style="padding:20px; color:var(--muted); font-size:13px;">No users yet.</div>';
       return;
@@ -5816,7 +5822,7 @@ async function loadAdminUsers() {
       const emoji = (avIdx >= 0 && AVATARS[avIdx]) ? AVATARS[avIdx].emoji : '👤';
       const watchCount = appData.watchlist?.length || 0;
       const histCount = appData.history?.length || 0;
-      return `<div class="admin-user-item ${i === 0 ? 'active' : ''}" onclick="showAdminUserDetail('${StreamUI.escapeHTML(u.user_id)}', this)" data-user='${JSON.stringify({user_id: u.user_id, username: u.username || '', email: email, app_data: appData}).replace(/'/g, "&#39;")}'>
+      return `<div class="admin-user-item ${i === 0 ? 'active' : ''}" onclick="showAdminUserDetail('${StreamUI.escapeHTML(u.user_id)}', this)" data-user='${StreamUI.escapeHTML(JSON.stringify({user_id: u.user_id, username: u.username || '', email: email, app_data: appData}))}'>
         <div style="font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis;">${emoji} ${StreamUI.escapeHTML(displayName)}</div>
         <div style="font-size:11px; color:var(--muted);">${watchCount} watchlist · ${histCount} history</div>
       </div>`;
@@ -5854,8 +5860,8 @@ function showAdminUserDetail(userId, el) {
       <div style="display:flex; align-items:center; gap:16px; margin-bottom:24px;">
         <div style="width:52px; height:52px; border-radius:50%; background:${avatarBg}; display:flex; align-items:center; justify-content:center; font-size:26px;">${avatarEmoji}</div>
         <div>
-          <div style="font-weight:700; font-size:18px;">${displayName}</div>
-          <div style="font-size:13px; color:var(--muted);">Theme: ${theme}</div>
+          <div style="font-weight:700; font-size:18px;">${StreamUI.escapeHTML(displayName)}</div>
+          <div style="font-size:13px; color:var(--muted);">Theme: ${StreamUI.escapeHTML(theme)}</div>
         </div>
       </div>
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:20px;">
@@ -5865,15 +5871,15 @@ function showAdminUserDetail(userId, el) {
       ${history.length > 0 ? '<div style="margin-bottom:16px;"><div style="font-size:13px; font-weight:600; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.06em;">Recently Watched</div>' +
         history.slice(0, 5).map(h => `
           <div class="admin-hist-item">
-            <span>${h.meta?.title || 'Unknown'}</span>
-            <span style="color:var(--muted); font-size:12px;">${h.type === 'tv' ? 'S' + h.s + ' E' + h.e : 'Movie'} · ${Math.round(h.progress || 0)}%</span>
+            <span>${StreamUI.escapeHTML(h.meta?.title || 'Unknown')}</span>
+            <span style="color:var(--muted); font-size:12px;">${h.type === 'tv' ? 'S' + Number(h.s) + ' E' + Number(h.e) : 'Movie'} · ${Math.round(h.progress || 0)}%</span>
           </div>
         `).join('') + '</div>' : ''}
       ${watchlist.length > 0 ? '<div><div style="font-size:13px; font-weight:600; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.06em;">Watchlist</div><div style="display:flex; flex-wrap:wrap; gap:6px;">' +
-        watchlist.slice(0, 8).map(w => '<span style="background:var(--card); padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid rgba(255,255,255,0.04);">' + (w.title || '?') + '</span>').join('') +
+        watchlist.slice(0, 8).map(w => '<span style="background:var(--card); padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid rgba(255,255,255,0.04);">' + StreamUI.escapeHTML(w.title || '?') + '</span>').join('') +
         (watchlist.length > 8 ? '<span style="font-size:12px; color:var(--muted);">+' + (watchlist.length - 8) + ' more</span>' : '') + '</div></div>' : ''}
       ${d.searches?.length > 0 ? '<div style="margin-top:16px;"><div style="font-size:13px; font-weight:600; color:var(--muted); margin-bottom:8px; text-transform:uppercase; letter-spacing:0.06em;">Recent Searches</div><div style="display:flex; flex-wrap:wrap; gap:6px;">' +
-        d.searches.slice(0, 10).map(s => '<span style="background:var(--card); padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid rgba(255,255,255,0.04);">🔍 ' + s + '</span>').join('') +
+        d.searches.slice(0, 10).map(s => '<span style="background:var(--card); padding:4px 10px; border-radius:6px; font-size:12px; border:1px solid rgba(255,255,255,0.04);">🔍 ' + StreamUI.escapeHTML(s) + '</span>').join('') +
         (d.searches.length > 10 ? '<span style="font-size:12px; color:var(--muted);">+' + (d.searches.length - 10) + ' more</span>' : '') + '</div></div>' : ''}
     `;
   } catch(e) {
@@ -7784,6 +7790,40 @@ function loadHistory() {
   container.replaceChildren(...history.map(item => {
     const title = (item.meta.title || 'Untitled') + (item.type === 'tv' ? ` (S${item.s} E${item.e})` : '');
     const card = createMediaCard({ id:item.id,title,poster_path:item.meta.poster_path },item.type);
+    card.querySelector('img').draggable=false;
+    card.style.userSelect='none';
+    card.onpointerdown=e=>{
+      if(e.button!==0||e.pointerType==='touch'||isEditingContinue||e.target.closest('button'))return;
+      const {clientX:x,clientY:y,pointerId}=e;
+      card.setPointerCapture(pointerId);
+      card.onpointermove=event=>{
+        if(!draggedTitle && Math.hypot(event.clientX-x,event.clientY-y)<7)return;
+        draggedTitle=item;
+        listNav.classList.add('drop-ready');
+        listNav.style.boxShadow=overList(event)?'0 0 0 6px var(--accent)':'';
+        const hint=pickEl('list-note');
+        hint.textContent='Drop on My List';
+        hint.style.cssText='pointer-events:none;bottom:auto;left:'+event.clientX+'px;top:'+(event.clientY+22)+'px';
+      };
+      card.onpointerup=event=>{
+        if(draggedTitle){
+          card.addEventListener('click',ev=>{ev.stopImmediatePropagation();ev.preventDefault()},{capture:true,once:true,signal:AbortSignal.timeout(350)});
+          if(overList(event))saveDraggedTitle();
+          else finishListDrag();
+        }
+        card.onpointermove=null;
+      };
+      card.onpointercancel=()=>{card.onpointermove=null;finishListDrag()};
+    };
+    const info = document.createElement('button');
+    info.className = 'cw-info';
+    info.textContent = 'i';
+    info.title = 'Details & My List';
+    info.setAttribute('aria-label','Details and My List for ' + title);
+    info.onclick = card.oncontextmenu = event => {
+      event.preventDefault(); event.stopPropagation(); loadWatchlist(); showDetails(item.id,item.type);
+    };
+    card.appendChild(info);
     card.onclick = () => openMedia(item.id, item.type, item.s ?? null, item.e ?? null);
     const progress = Number.isFinite(item.progress) ? Math.min(100, Math.max(0, item.progress)) : 0;
     card.setAttribute('aria-label', `${progress === 100 ? 'Watch again' : 'Continue watching'} ${title}${progress >= 1 ? `, ${Math.floor(progress)}% watched` : ''}`);
@@ -7850,6 +7890,10 @@ function recordWatchProgress(position, progress, force = false) {
 
 const playbackMonitor = StreamPlayback.createMonitor({
   onState(state, message) {
+    if (state === 'ready' && currentMedia && !StreamPlayback.providerFor(document.getElementById('player-iframe')?.src || '')) {
+      const time=findHistoryItem(currentMedia.id,currentMedia.type,currentSeason,currentEp)?.position;
+      if(time>0)message='Saved time '+new Date(time*1000).toISOString().slice(11,19)+' · Seek here if needed';
+    }
     if (state === 'ready') document.getElementById('embed-loading').style.display = 'none';
     if (['playing','paused','ended'].includes(state)) updatePlayPauseIcon(state !== 'playing');
     if (state === 'playing' && SOURCES[currentSrc]) localStorage.setItem('aether_v2_last_source', SOURCES[currentSrc].name);
@@ -7919,10 +7963,12 @@ function buildStreamUrl(srcObj, type, id, s, e) {
   if (!srcObj) return '';
   const url = type === 'movie' ? (srcObj.movie || '').replace(/\{id\}/g, id)
     : (srcObj.tv || '').replace(/\{id\}/g, id).replace(/\{s\}/g, s).replace(/\{e\}/g, e);
-  if (StreamPlayback.providerFor(url) !== 'cinesrc') return url;
+  const vidcore = url.startsWith('https://www.vidcore.org/');
+  if (!vidcore && StreamPlayback.providerFor(url) !== 'cinesrc') return url;
   const position = findHistoryItem(id, type, s, e)?.position;
   if (!Number.isFinite(position) || position < 1) return url;
   const embed = new URL(url);
+  if (vidcore) { embed.searchParams.set('startAt', Math.floor(position)); return embed.href; }
   embed.searchParams.set('t', Math.floor(position));
   embed.searchParams.set('continueprompt', 'false');
   return embed.href;
@@ -8050,7 +8096,27 @@ function loadEmbed() {
   loading.style.display = 'flex';
   showPlaybackNotice('');
   document.getElementById('embed-status').textContent = `Source ${currentSrc + 1}/${SOURCES.length} · Connecting to ${src.name}...`;
-  playbackMonitor.start({ url, frame: iframe, media: currentMedia, timeout: getSkipTimeout(), autoSkip: getAutoSkip() });
+  const resume = findHistoryItem(currentMedia.id,currentMedia.type,currentSeason,currentEp)?.position;
+  const clock = seconds => new Date(seconds*1000).toISOString().slice(11,19);
+  const manual = !['cinesrc','bingeapi'].includes(StreamPlayback.providerFor(url));
+  if(manual){
+    const bookmark = document.createElement('button');
+    bookmark.className='server-btn';
+    const label = () => {
+      const time=findHistoryItem(currentMedia.id,currentMedia.type,currentSeason,currentEp)?.position;
+      bookmark.textContent = time>0 ? 'Saved '+clock(time)+' · Edit' : 'Save playback time';
+    };
+    label();
+    bookmark.onclick=()=>{
+      const input=prompt('Save the time shown in the player (MM:SS or H:MM:SS)');
+      if(!input)return;
+      if(!/^(?:[0-9]:)?[0-5]?[0-9]:[0-5][0-9]$/.test(input.trim()))return showPlaybackNotice('Use MM:SS or H:MM:SS.',null,3500);
+      const seconds=input.trim().split(':').reduce((sum,n)=>sum*60+Number(n),0);
+      recordWatchProgress(seconds,0,true); label();
+    };
+    document.getElementById('server-list').appendChild(bookmark);
+  }
+  playbackMonitor.start({ url, resume, frame: iframe, media: currentMedia, timeout: getSkipTimeout(), autoSkip: getAutoSkip() });
   iframe.onload = () => { if (document.getElementById('player-iframe') === iframe) playbackMonitor.loaded(); };
   iframe.onerror = () => { if (document.getElementById('player-iframe') === iframe) playbackMonitor.error(); };
   iframe.src = url;
@@ -8381,6 +8447,7 @@ function initAccessibility() {
   document.querySelectorAll('.view').forEach(el => el.tabIndex = -1);
   document.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
+      if (document.getElementById('admin-panel')) { document.getElementById('admin-panel').remove(); refreshScrollLock(); return; }
       if (document.getElementById('surprise-modal')) { document.getElementById('surprise-modal').remove(); refreshScrollLock(); return; }
       const top = ['avatar-picker-modal','actor-modal','details-modal'].find(id => document.getElementById(id).classList.contains('open'));
       if (top) { if (top === 'details-modal') closeDetails(); else if (top === 'actor-modal') closeActorDetails(); else closeAvatarPicker(); refreshScrollLock(); }
@@ -8388,7 +8455,7 @@ function initAccessibility() {
       else closeProfileDropdown();
     }
     if (event.key === 'Tab') {
-      const top = ['surprise-modal','avatar-picker-modal','actor-modal','details-modal'].map(id => document.getElementById(id)).find(el => el?.classList.contains('open'));
+      const top = ['admin-panel','surprise-modal','avatar-picker-modal','actor-modal','details-modal'].map(id => document.getElementById(id)).find(el => el?.classList.contains('open'));
       if (!top) return;
       const nodes = [...top.querySelectorAll('button:not(:disabled),input,select,[tabindex="0"]')].filter(el => el.getClientRects().length);
       const first = nodes[0], last = nodes[nodes.length-1];
@@ -8423,6 +8490,146 @@ function switchView(view) {
 
 </script>
 
+<script>
+const pickEl = id => document.getElementById(id);
+let draggedTitle, noteTimer;
+const listNav = pickEl('nav-watchlist');
+function overList(e){
+  const r=listNav.getBoundingClientRect();
+  return e.clientX>=r.left-10 && e.clientX<=r.right+10 && e.clientY>=r.top-12 && e.clientY<=r.bottom+12;
+}
+function finishListDrag(){
+  draggedTitle=null;
+  listNav.classList.remove('drop-ready');
+  listNav.style.boxShadow='';
+  pickEl('list-note').style.cssText='';
+  pickEl('list-note').textContent='';
+}
+function saveDraggedTitle(){
+  const {id,type,meta}=draggedTitle;
+  finishListDrag();
+  loadWatchlist();
+  const saved=watchlist.some(w=>w.id===id && w.type===type);
+  if(!saved) toggleWatchlist(id,type,meta.title,meta.poster_path);
+  pickEl('list-note').textContent=meta.title+(saved?' is already in My List':' added to My List');
+  clearTimeout(noteTimer);
+  noteTimer=setTimeout(()=>pickEl('list-note').textContent='',2600);
+};
+
+localStorage.removeItem('sl_admin_key');
+let adminSequence='', pickAccount, pickState={};
+async function picksAPI(action,fields={}){
+  const uid=currentUser?.id;
+  if(!uid)throw Error('Please sign in.');
+  const {data,error}=await supabaseClient.functions.invoke('stream-picks',{body:{action,...fields}});
+  if(uid!==currentUser?.id || error || !data)throw Error('Could not connect. Please try again.');
+  if(data.error)throw Error(data.error);
+  return data;
+}
+function renderPickState(state){
+  pickState=state;
+  pickEl('nav-picks').hidden=!state.enabled;
+  pickEl('pick-status').textContent=state.owner?'Unlimited picks':state.used?'Daily pick used. Come back after midnight Eastern.':'One request per day · Resets at midnight Eastern';
+  pickEl('pick-form').querySelector('button').disabled=!state.enabled || state.used;
+}
+async function syncPicks(){
+  if(pickAccount!==currentUser?.id){
+    pickAccount=currentUser?.id;
+    pickEl('admin-panel')?.remove();
+    pickEl('pick-grid').replaceChildren();
+    pickEl('pick-form').reset();
+    renderPickState({});
+    if(pickEl('view-picks').classList.contains('active'))switchView('home');
+  }
+  if(currentUser)try{renderPickState(await picksAPI('status'));}catch{}
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncPicks()});
+document.addEventListener('keydown',async e=>{
+  if(!pickEl('view-settings').classList.contains('active')||!currentUser||e.target.closest('input,textarea,select,[contenteditable]')||e.metaKey||e.ctrlKey||e.altKey||e.key.length!==1){
+    adminSequence='';return;
+  }
+  adminSequence=(adminSequence+e.key).slice(-8);
+  if(adminSequence!=='admin121')return;
+  adminSequence='';
+  try{
+    const state=await picksAPI('status');
+    if(state.owner)openAdminPanel(state);
+  }catch(err){setSyncStatus(err.message)}
+});
+function renderAIAdmin(state){
+  const box=pickEl('ai-admin');
+  if(!box)return;
+  renderPickState(state);
+  box.innerHTML='<h3>'+(state.setup?'AI integration':'Create admin password')+'</h3><p>'+
+    (state.setup?(state.enabled?'Gemini key saved. Enter a new key to replace it.':'Connect Gemini 3.1 Flash-Lite with a Google AI Studio key.'):'One-time setup for this signed-in account. Use at least 10 characters.')+
+    '</p><form class="pick-form"><input type="password" autocomplete="new-password" required placeholder="'+(state.setup?'Gemini API key':'New admin password')+'"><button>'+(state.setup?'Save key':'Create password')+'</button></form>'+
+    (state.enabled?'<label><input type="checkbox" '+(state.shared?'checked':'')+'> Global access · One request per account per day</label>':'')+
+    '<p role="status"></p>';
+  const users=pickEl('admin-users');
+  users.style.display=state.setup?'flex':'none';
+  if(state.setup&&!users.dataset.loaded){ users.dataset.loaded='1'; loadAdminUsers(); }
+  const form=box.querySelector('form'), note=box.querySelector('[role=status]');
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const value=form.querySelector('input').value.trim();
+    if(!state.setup&&(value.length<10||new TextEncoder().encode(value).length>72)){note.textContent='Use at least 10 characters and at most 72 bytes.';return;}
+    form.querySelector('button').disabled=true;
+    try{renderAIAdmin(await picksAPI(state.setup?'key':'setup',{value}));}
+    catch(err){note.textContent=err.message;form.querySelector('button').disabled=false;}
+  };
+  const share=box.querySelector('[type=checkbox]');
+  if(share)share.onchange=async()=>{
+    share.disabled=true;
+    try{renderAIAdmin(await picksAPI('share',{value:share.checked}));}
+    catch(err){share.checked=state.shared;share.disabled=false;note.textContent=err.message;}
+  };
+  if(!state.setup)form.querySelector('input').focus();
+}
+pickEl('pick-form').onsubmit=async e=>{
+  e.preventDefault();
+  const uid=currentUser?.id, button=e.target.querySelector('button'), status=pickEl('pick-status');
+  if(!uid||button.disabled)return;
+  button.disabled=true;
+  status.textContent='Finding titles…';
+  try{
+    loadWatchlist();
+    const history=readHistory(), mode=pickEl('pick-mode').value, mood=pickEl('pick-mood').value.trim();
+    const pool=new Map();
+    function add(item,type,group){
+      const title=item.title||item.name;
+      if(!title||!['tv','movie'].includes(type)||!item.id||item.adult)return;
+      const key=type+':'+item.id;
+      if(!pool.has(key))pool.set(key,{...item,title,type,group});
+    }
+    const saved=watchlist.map(w=>({...w,poster_path:w.poster}));
+    if(mode==='From My List')saved.forEach(w=>add(w,w.type,'saved'));
+    else {
+      const seed=history[0]||watchlist[0];
+      const sources=[['/trending/all/week',null,'trending'],['/movie/now_playing','movie','new'],['/tv/on_the_air','tv','airing']];
+      if(mode==='For you'&&seed)sources.push(['/'+seed.type+'/'+seed.id+'/recommendations',seed.type,'similar']);
+      const feeds=await Promise.all(sources.map(([path])=>tmdb(path)));
+      feeds.forEach((feed,i)=>feed?.results?.forEach(item=>add(item,sources[i][1]||item.media_type,sources[i][2])));
+      if(mode==='For you')saved.slice(0,15).forEach(w=>add(w,w.type,'saved'));
+    }
+    let items=[...pool.values()];
+    if(mode==='Surprise me')for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]];}
+    items=items.slice(0,95);
+    if(!items.length)throw Error(mode==='From My List'?'Save a title to My List first.':'Couldn’t load the catalog. Check your TMDB connection.');
+    const catalog=items.map(x=>[x.title.slice(0,75),x.type,(x.release_date||x.first_air_date||'').slice(0,4),x.group,x.genre_ids||[]]);
+    if(uid!==currentUser?.id)return;
+    const {picks}=await picksAPI('pick',{mode,mood,catalog,list:watchlist.slice(0,45).map(w=>[w.title?.slice(0,65),w.status]),history:history.slice(0,30).map(h=>h.meta.title?.slice(0,65))});
+    pickEl('pick-grid').replaceChildren(...picks.map(({index,why})=>{
+      const item=items[index], tile=document.createElement('article'), reason=document.createElement('p');
+      reason.textContent=why;
+      tile.append(createMediaCard(item,item.type,true),reason);
+      return tile;
+    }));
+    renderPickState({...pickState,used:!pickState.owner});
+  }catch(err){if(uid===currentUser?.id){status.textContent=err.message;button.disabled=false;}}
+};
+syncPicks();
+
+</script>
   <!-- Cloudflare Web Analytics -->
   <script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "742516019bb54ff9bf4a1624fec6fc91"}'></script>
   <!-- End Cloudflare Web Analytics -->

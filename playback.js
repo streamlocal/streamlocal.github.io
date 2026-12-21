@@ -170,6 +170,20 @@
       if (!active || !active.loaded || event.source !== active.frame.contentWindow || event.origin !== active.origin) return;
       const data = decodeEvent(active.provider, event.data, active.media);
       if (!data) return;
+      if (active.provider === 'bingeapi' && Number.isFinite(active.resume) && active.resume >= 1 &&
+          (data.type === 'duration' || data.type === 'timeupdate')) {
+        const target = Math.floor(active.resume);
+        active.resume = null;
+        if (!(data.duration && target >= data.duration) && !(data.time >= target - 2)) {
+          active.frame.contentWindow.postMessage({ source:'bingeapi_player_command',command:'seek',value:target }, active.origin);
+          active.waitForSeek = target;
+          active.seekDeadline = Date.now() + 8000;
+        }
+      }
+      if (data.type === 'timeupdate' && active.waitForSeek) {
+        if (data.time < active.waitForSeek - 3 && Date.now() < active.seekDeadline) return;
+        active.waitForSeek = null;
+      }
       if (data.type === 'duration') { active.duration = data.duration; return; }
       if (data.type === 'timeupdate' && active.duration) data.duration = active.duration;
       if (data.type === 'error') { error(); return; }
