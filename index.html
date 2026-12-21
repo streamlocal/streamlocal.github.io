@@ -4737,6 +4737,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
       <button class="surprise-btn" onclick="openSurpriseModal()">🎲 Random</button>
     </div>
 
+    <div id="home-note" hidden></div>
     <div id="continue-section" style="display:none;">
       <div class="row">
         <h2 class="row-title" style="display:flex; align-items:center; gap:10px;">
@@ -4905,6 +4906,35 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 #pick-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px;margin-top:28px}
 #pick-grid .media-card{width:100%;min-width:0;max-width:none;height:auto;aspect-ratio:2/3}
 #pick-grid .card-info{opacity:1}
+#admin-panel [hidden],#site-managed[hidden],#home-note[hidden]{display:none!important}
+#admin-tabs{display:flex;flex:none;gap:6px;padding:10px 20px;border-bottom:1px solid #8883;overflow:auto}
+#admin-tabs button,#global-panel button,#global-panel select,#global-notice{font:inherit;border:1px solid #8885;background:var(--card);color:var(--text);border-radius:8px;padding:9px 12px;font-size:13px}
+#admin-tabs button,#global-panel button{cursor:pointer;font-weight:600;white-space:nowrap}
+#admin-tabs button[aria-pressed=true],#global-panel #global-save{background:var(--accent);color:white;border-color:transparent}
+#global-panel button:disabled{opacity:.45;cursor:default}
+#global-panel button:enabled:hover,#admin-tabs button:hover{border-color:var(--accent)}
+#global-panel{display:flex;flex-direction:column;min-height:0;flex:1;font-size:14px}
+.global-scroll{overflow:auto;padding:0 22px 24px;overscroll-behavior:contain}
+.global-scroll h3{margin:22px 0 6px;font-size:18px}
+.global-scroll p,#global-status,#site-managed{font-size:13px;line-height:1.5;color:var(--muted)}
+#global-panel input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+.global-switch,.global-source,.global-actions,.global-fields label{display:flex;align-items:center;gap:10px}
+.global-switch{margin:15px 0;font-weight:650}
+#global-order,.global-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px}
+#global-order{grid-template-columns:1fr;gap:4px}
+.global-source{background:var(--card);padding:8px 12px;border-radius:10px}
+.global-source span{flex:1}
+#global-order button{padding:5px 10px;font-size:16px}
+.global-actions{padding:12px 20px;border-top:1px solid #8884;flex-wrap:wrap}
+#global-status{flex:1}
+.global-fields label{justify-content:space-between;min-height:40px;border-bottom:1px solid #8883;padding:7px 0}
+.notice-label{display:block;margin-top:20px}
+#global-notice{display:block;width:100%;margin-top:8px}
+#home-note,#site-managed{padding:12px 16px;background:var(--card);border-left:3px solid var(--accent);border-radius:6px;overflow-wrap:anywhere}
+#home-note{margin:16px 5vw}
+#site-managed{margin-bottom:16px}
+#view-settings :disabled{opacity:.6}
+@media(max-width:700px){#global-order,.global-fields{grid-template-columns:1fr}.global-scroll{padding:0 12px 16px}#global-status{flex-basis:100%}.global-actions,#admin-tabs{padding:9px}#admin-tabs button{padding:8px}}
 #ai-admin{padding:16px 24px;border-bottom:1px solid #8884}
 #admin-panel .modal-content{width:min(100%,850px);background:var(--bg)}
 @media(max-width:850px){
@@ -4930,6 +4960,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
     <div class="settings-container" style="max-width: 900px; margin: 0 auto;">
       <h2 style="margin-bottom: 24px; font-size: 32px;">Settings</h2>
 
+      <p id="site-managed" hidden>StreamLocal manages the locked settings. Your personal choices are saved.</p>
       <section class="settings-card account-card" id="auth-card" aria-labelledby="auth-title">
         <div class="account-heading"><div class="account-mark" aria-hidden="true">↗</div><div><h3 id="auth-title">Your Stream Local</h3><p id="auth-subtitle">Sign in to keep your favorites and continue watching on any device.</p></div></div>
         <div id="auth-logged-out">
@@ -5762,6 +5793,7 @@ async function loadFromServer(mergeLocal = false) {
     refreshFavoriteGames();
   }
   updateProfileButton();
+  if(typeof applySiteControls==='function')applySiteControls();
   return true;
 }
 
@@ -5791,11 +5823,12 @@ async function openAdminPanel(state) {
       <div style="display:flex; justify-content:space-between; align-items:center; padding:20px 24px; border-bottom:1px solid rgba(255,255,255,0.06);">
         <div>
           <h2 style="margin:0; font-size:20px;">🛡️ Admin Panel</h2>
-          <p style="margin:2px 0 0; font-size:13px; color:var(--muted);">Recommendations &amp; accounts</p>
+          <p style="margin:2px 0 0; font-size:13px; color:var(--muted);">Manage both StreamLocal sites</p>
         </div>
         <button class="modal-close" style="position:static;" aria-label="Close dialog" onclick="this.closest('.modal-overlay').remove(); refreshScrollLock()">&times;</button>
       </div>
-      <div id="ai-admin"></div><div id="admin-users" style="display:flex; flex:1; min-height:290px; overflow:hidden;">
+      <div id="admin-tabs" hidden><button data-panel="global-panel">Global settings</button><button data-panel="ai-admin">AI integration</button><button data-panel="admin-users">Accounts</button></div>
+      <div id="global-panel" hidden></div><div id="ai-admin"></div><div id="admin-users" style="display:flex; flex:1; min-height:290px; overflow:hidden;">
         <div id="admin-user-list" style="width:240px; flex-shrink:0; border-right:1px solid rgba(255,255,255,0.06); overflow-y:auto; padding:12px;">
           <div style="text-align:center; padding:30px; color:var(--muted); font-size:13px;">Loading users...</div>
         </div>
@@ -5993,7 +6026,7 @@ function loadSources() {
     revision: localStorage.getItem('sl_sources_revision'),
     removed: readSourceSetting('sl_sources_removed', [])
   });
-  SOURCES = catalog.sources;
+  SOURCES = typeof sitePolicy === "undefined" ? catalog.sources : orderedSources(catalog.sources,sitePolicy,DEFAULT_SOURCES);
   persistSourceCatalog(catalog);
   if (selected) {
     const index = SOURCES.findIndex(src => selected.id ? src.id === selected.id : src.name === selected.name);
@@ -6003,6 +6036,11 @@ function loadSources() {
 }
 
 function saveSources() {
+  if(sitePolicy.sources){
+    const personal=readSourceSetting('aether_v4_sources',[]).filter(x=>x.id);
+    localStorage.setItem('aether_v4_sources',JSON.stringify([...personal,...SOURCES.filter(x=>!x.id)]));
+    loadSources();syncToServer();return;
+  }
   persistSourceCatalog({ sources: SOURCES, revision: StreamPlayback.revision, removed: readSourceSetting('sl_sources_removed', []) });
   renderSourceSettings();
   syncToServer();
@@ -6010,6 +6048,9 @@ function saveSources() {
 
 function renderSourceSettings() {
   const list = document.getElementById('source-list-ui');
+  const managed=!!sitePolicy.sources;
+  list.closest('.settings-card').querySelector('button').disabled=managed;
+  list.closest('.settings-card').querySelector('p').textContent=managed?'Shared order · Your custom players follow the shared sources.':'Manage your backup video servers.';
   list.innerHTML = SOURCES.map((src, i) => `
     <div class="source-item">
       <div><strong>${StreamUI.escapeHTML(src.name)}</strong></div>
@@ -6020,6 +6061,11 @@ function renderSourceSettings() {
       </div>
     </div>
   `).join('');
+  if(managed)Array.from(list.children).forEach((row,i)=>{
+    const buttons=row.querySelectorAll('button');
+    if(SOURCES[i].id)buttons.forEach(b=>b.disabled=true);
+    else if(SOURCES[i-1]?.id)buttons[0].disabled=true;
+  });
 }
 
 function moveSource(index, direction) {
@@ -6131,10 +6177,10 @@ function renderSportsSourceSettings() {
 
 /* ===== PERSONALIZATION SETTINGS ===== */
 function loadPlaybackSettings() {
-  const remember = localStorage.getItem('sl_remember_source') !== 'false'; // default true
+  const remember = getRememberSource();
   document.getElementById('setting-remember-source').checked = remember;
 
-  const autoSkip = localStorage.getItem('sl_auto_skip') !== 'false'; // default true
+  const autoSkip = getAutoSkip();
   document.getElementById('setting-auto-skip').checked = autoSkip;
 
   const timeout = getSkipTimeout();
@@ -6158,14 +6204,17 @@ function setSkipTimeout(ms) {
 }
 
 function getRememberSource() {
+  if(typeof sitePolicy!=='undefined' && 'remember' in sitePolicy)return sitePolicy.remember;
   return localStorage.getItem('sl_remember_source') !== 'false';
 }
 
 function getAutoSkip() {
+  if(typeof sitePolicy!=='undefined' && 'skip' in sitePolicy)return sitePolicy.skip;
   return localStorage.getItem('sl_auto_skip') !== 'false';
 }
 
 function getSkipTimeout() {
+  if(typeof sitePolicy!=='undefined' && 'timeout' in sitePolicy)return sitePolicy.timeout;
   const value = Number.parseInt(localStorage.getItem('sl_skip_timeout'), 10);
   return [0, 5000, 8000, 12000, 20000].includes(value) ? value : 20000;
 }
@@ -6175,7 +6224,7 @@ const ADBLOCK_URL = 'https://chromewebstore.google.com/detail/adblock-%E2%80%94-
 
 function checkAnnouncements() {
   try {
-    if (!localStorage.getItem('sl_saw_sports_announce')) {
+    if (sitePolicy.sportsNotice!==false && !localStorage.getItem('sl_saw_sports_announce')) {
       showAnnouncement('sports');
     } else {
       maybeRecommendBlocker();
@@ -6187,6 +6236,7 @@ const blockerFirstShown = 'sl_blocker_first_shown';
 const blockerDone = 'sl_saw_adblock_announce';
 
 function canRecommendBlocker() {
+  if(sitePolicy.blockerNotice===false)return false;
   if (window.innerWidth < 1024 || 'ontouchstart' in window || localStorage.getItem(blockerDone)) return false;
   const first = localStorage.getItem(blockerFirstShown);
   if (first !== null) return Date.now() - Number(first) >= 24 * 60 * 60 * 1000;
@@ -6634,7 +6684,7 @@ function importProfile(e) {
       savedStyle = localStorage.getItem('aether_v2_style') || 'new';
       document.documentElement.dataset.theme = savedTheme; document.documentElement.dataset.style = savedStyle;
       document.getElementById('theme-select').value = savedTheme; document.getElementById('style-select').value = savedStyle;
-      loadSources(); loadSportsSources(); renderSportsSourceSettings(); loadWatchlist(); loadHistory(); loadPlaybackSettings(); updateProfileButton(); loadHome();
+      loadSources(); loadSportsSources(); renderSportsSourceSettings(); loadWatchlist(); loadHistory(); loadPlaybackSettings(); applySiteControls(); updateProfileButton(); loadHome();
       await syncToServer();
       alert('Profile imported. Your lists and settings are ready.');
     } catch (_) { alert('This profile could not be imported. Check that it is a valid Stream Local JSON export.'); }
@@ -7985,6 +8035,9 @@ function buildStreamUrl(srcObj, type, id, s, e) {
 
 async function openMedia(id, type, inS = null, inE = null) {
   const requestId = ++mediaRequestId;
+  await Promise.race([settingsReady,new Promise(resolve=>setTimeout(resolve,2400))]);
+  if(requestId!==mediaRequestId)return;
+  loadSources();
   flushWatchProgress(true);
   if (currentMode === 'sports') switchMode('home');
   currentSportsGame = null;
@@ -8206,6 +8259,7 @@ function closePlayer() {
   stopNextEpTracking();
   const overlay = document.getElementById('player-overlay');
   overlay.classList.remove('open', 'inactive', 'fullscreen', 'sports-mode');
+  loadSources();applySiteControls();
   clearTimeout(idleTimer);
   const oldFrame = document.getElementById('player-iframe');
   oldFrame.onload = oldFrame.onerror = null;
@@ -8427,7 +8481,8 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWatchlist();
   loadPlaybackSettings();
 
-  setTimeout(checkAnnouncements, 800);
+  bootGlobalSettings();
+  setTimeout(()=>settingsReady.then(checkAnnouncements),800);
 
   document.getElementById('theme-select').value = savedTheme;
   document.getElementById('style-select').value = savedStyle;
@@ -8494,7 +8549,7 @@ function switchView(view) {
   document.getElementById('nav-sports').textContent = '⚽ Sports';
   if (view === 'sports') loadSports();
   if (view === 'watchlist') loadWatchlist();
-  if (view === 'settings') { document.getElementById('theme-select').value = savedTheme; document.getElementById('style-select').value = savedStyle; renderSportsSourceSettings(); }
+  if (view === 'settings') { document.getElementById('theme-select').value = savedTheme; document.getElementById('style-select').value = savedStyle; renderSportsSourceSettings(); applySiteControls(); }
 }
 
 </script>
@@ -8636,6 +8691,187 @@ async function verifyPicks(picks,items,r,seen,mode){
   }
   return [...unique.values()].slice(0,r.count);
 }
+let sitePolicy={}, siteRev=-1, settingsReady=Promise.resolve();
+const homeRows={trending:'Trending Now',movies:'Popular Movies',tv:'Popular TV Shows',action:'Action Thrillers',scifi:'Sci-Fi & Fantasy',comedy:'Comedy'};
+function orderedSources(personal,policy,presets){
+  if(!policy.sources)return personal;
+  const shared=policy.sources.map(id=>presets.find(p=>p.id===id)).filter(Boolean);
+  return shared.length?[...shared,...personal.filter(p=>!p.id)]:personal;
+}
+function applySiteControls(){
+  const p=sitePolicy;
+  document.documentElement.dataset.theme=p.theme||savedTheme;
+  document.documentElement.dataset.style=p.style||savedStyle;
+  for(const [key,id] of Object.entries({theme:'theme-select',style:'style-select',skip:'setting-auto-skip',remember:'setting-remember-source',timeout:'setting-skip-timeout'})){
+    const node=pickEl(id);
+    node.disabled=key in p;
+    node.title=node.disabled?'Managed by StreamLocal':'';
+  }
+  pickEl('theme-select').value=p.theme||savedTheme;
+  pickEl('style-select').value=p.style||savedStyle;
+  loadPlaybackSettings();
+  pickEl('site-managed').hidden=!['theme','style','sources','remember','skip','timeout'].some(k=>k in p);
+  for(const key of Object.keys(homeRows))pickEl(key+'-carousel').closest('.row').style.display=p[key]===false?'none':'';
+  pickEl('home-note').textContent=p.notice||'';
+  pickEl('home-note').hidden=!p.notice;
+}
+function acceptSettings(record){
+  if(!record||!Number.isInteger(record.revision)||!record.settings)throw Error('Invalid settings response.');
+  if(record.revision<=siteRev)return;
+  sitePolicy=record.settings;
+  siteRev=record.revision;
+  try{localStorage.setItem('sl_site_policy_v1',JSON.stringify(record))}catch{}
+  if(!pickEl('player-overlay').classList.contains('open')){loadSources();applySiteControls();}
+}
+async function fetchSiteSettings(){
+  if(!supabaseClient)throw Error('Account service unavailable.');
+  const {data,error}=await supabaseClient.rpc('sl_read_settings');
+  if(error)throw Error('Can’t reach shared settings.');
+  acceptSettings(data);
+  return data;
+}
+function bootGlobalSettings(){
+  try{const cached=JSON.parse(localStorage.getItem('sl_site_policy_v1'));if(cached?.settings&&Array.isArray(cached.settings.sources||[])){sitePolicy=cached.settings;loadSources();applySiteControls();}}catch{}
+  const refresh=()=>fetchSiteSettings().catch(()=>null);
+  settingsReady=refresh();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+  setInterval(()=>{if(!document.hidden)refresh()},60000);
+}
+function prepareAdminTabs(){
+  const tabs=pickEl('admin-tabs');
+  if(tabs.dataset.ready)return;
+  tabs.dataset.ready='1';tabs.hidden=false;
+  const select=id=>{
+    for(const b of tabs.querySelectorAll('button')){
+      b.setAttribute('aria-pressed',String(b.dataset.panel===id));
+      pickEl(b.dataset.panel).hidden=b.dataset.panel!==id;
+    }
+  };
+  for(const b of tabs.querySelectorAll('button'))b.onclick=()=>select(b.dataset.panel);
+  select('global-panel');
+  openGlobalSettings();
+}
+async function openGlobalSettings(){
+  const host=pickEl('global-panel');
+  host.textContent='Loading shared settings…';
+  let record;
+  try{record=await fetchSiteSettings()}catch{
+    host.innerHTML='<p>Couldn’t load shared settings. Nothing was changed.</p><button type="button">Retry</button>';
+    host.querySelector('button').onclick=openGlobalSettings;return;
+  }
+  if(!host.isConnected)return;
+  const original=record.settings;
+  const ids=DEFAULT_SOURCES.map(x=>x.id);
+  let draft,order,enabled;
+  host.innerHTML=`<div class="global-scroll">
+    <h3>Movie & TV sources</h3>
+    <p>Choose the built-in players and their fallback order for both sites. Personal custom players stay at the end.</p>
+    <label class="global-switch"><input type="checkbox" id="use-order"> Use this order for everyone</label>
+    <div id="global-order"></div>
+    <h3>Playback & appearance</h3>
+    <p>Personal keeps each viewer’s preferences. A shared value overrides that setting until you switch it back.</p>
+    <div class="global-fields" id="global-fields"></div>
+    <h3>Home & announcements</h3>
+    <p>Hidden rows stay available through search. Welcome prompts still follow their normal frequency limits.</p>
+    <div class="global-fields" id="global-toggles"></div>
+    <label class="notice-label">Home message<input id="global-notice" maxlength="180" placeholder="Leave blank for no message" autocomplete="off"></label>
+    </div><div class="global-actions"><span role="status" id="global-status"></span>
+    <button type="button" id="global-reset">Reset all</button><button type="button" id="global-save">Save for everyone</button></div>`;
+  const status=pickEl('global-status'), save=pickEl('global-save'), use=pickEl('use-order');
+  const dirty=()=>{status.textContent='Unsaved changes';save.disabled=false};
+  const options={remember:['Start playback',[['','Personal'],['false','First source'],['true','Last used source']]],
+    skip:['Auto-skip unresponsive players',[['','Personal'],['true','On'],['false','Off']]],
+    timeout:['Skip timeout',[['','Personal'],['0','Off'],...[5,8,12,20].map(n=>[String(n*1000),n+' seconds'])]],
+    theme:['Theme',[['','Personal'],['dark','Dark'],['light','Light']]],
+    style:['Layout',[['','Personal'],['original','Classic'],['modern','Glassy'],['new','Redesign'],['premium','Editorial']]]};
+  function paintOrder(){
+    const box=pickEl('global-order');
+    box.replaceChildren();
+    let n=0;
+    order.forEach((id,i)=>{
+      const name=DEFAULT_SOURCES.find(x=>x.id===id).name;
+      const row=document.createElement('div');row.className='global-source';
+      const check=document.createElement('input');check.type='checkbox';check.checked=enabled.has(id);
+      check.setAttribute('aria-label','Enable '+name);
+      const label=document.createElement('span');
+      label.textContent=(check.checked?++n+'. ':'Off · ')+name;
+      function activate(){
+        if(!use.checked){use.checked=true;draft.remember=false;pickEl('global-remember').value='false';}
+        dirty();paintOrder();
+      }
+      check.onchange=()=>{
+        if(!check.checked&&enabled.size===1){check.checked=true;status.textContent='Keep at least one source on.';return;}
+        if(check.checked)enabled.add(id);else enabled.delete(id);activate();
+      };
+      row.append(check,label);
+      for(const step of [-1,1]){
+        const btn=document.createElement('button');btn.type='button';btn.textContent=step<0?'↑':'↓';
+        btn.setAttribute('aria-label','Move '+name+(step<0?' up':' down'));
+        btn.disabled=!order[i+step];
+        btn.onclick=()=>{[order[i],order[i+step]]=[order[i+step],order[i]];activate();box.children[i+step].querySelectorAll('button')[step<0?0:1].focus()};
+        row.appendChild(btn);
+      }
+      box.appendChild(row);
+    });
+  }
+  function fill(p){
+    draft={...p};
+    use.checked=!!p.sources;
+    order=[...(p.sources||[]),...ids.filter(id=>!p.sources?.includes(id))];
+    enabled=new Set(p.sources||ids);
+    const fields=pickEl('global-fields'),toggles=pickEl('global-toggles');
+    fields.replaceChildren();toggles.replaceChildren();
+    for(const [key,[title,values]] of Object.entries(options)){
+      const label=document.createElement('label');label.textContent=title;
+      const select=document.createElement('select');select.id='global-'+key;select.setAttribute('aria-label',title);
+      for(const [v,t] of values)select.add(new Option(t,v));
+      select.value=String(p[key]??'');
+      select.onchange=()=>{
+        const v=select.value;
+        if(!v)delete draft[key];else draft[key]=key==='timeout'?Number(v):v==='true'?true:v==='false'?false:v;
+        dirty();
+      };
+      label.appendChild(select);fields.appendChild(label);
+    }
+    for(const [key,title] of Object.entries({...homeRows,sportsNotice:'Live sports welcome',blockerNotice:'Ad blocker reminder'})){
+      const label=document.createElement('label');label.textContent=title;
+      const node=document.createElement('input');node.type='checkbox';node.checked=p[key]!==false;
+      node.onchange=()=>{if(node.checked)delete draft[key];else draft[key]=false;dirty()};
+      label.appendChild(node);toggles.appendChild(label);
+    }
+    pickEl('global-notice').value=p.notice||'';
+    paintOrder();
+  }
+  use.onchange=()=>{
+    const sel=pickEl('global-remember');
+    sel.value=use.checked?'false':'';
+    sel.onchange();
+  };
+  pickEl('global-notice').oninput=dirty;
+  fill(original);save.disabled=true;status.textContent='Both sites · Revision '+record.revision;
+  pickEl('global-reset').onclick=()=>{fill({});dirty();status.textContent='Reset staged. Save to apply.'};
+  save.onclick=async()=>{
+    if(use.checked)draft.sources=order.filter(id=>enabled.has(id));else delete draft.sources;
+    const notice=pickEl('global-notice').value.trim();
+    if(notice)draft.notice=notice;else delete draft.notice;
+    const scroll=host.querySelector('.global-scroll');
+    scroll.inert=true;save.disabled=true;host.querySelector('#global-reset').disabled=true;status.textContent='Saving…';
+    try{
+      const {data,error}=await supabaseClient.rpc('sl_save_settings',{expected:record.revision,prefs:draft});
+      if(error){
+        if(error.code==='P0002')throw Error('Settings changed elsewhere. Reopen the panel.');
+        throw Error('Couldn’t save. Check your connection and account.');
+      }
+      acceptSettings(data);
+      record=data;
+      const check=await fetchSiteSettings().catch(()=>null);
+      if(!check)throw Error('Saved, but verification failed. Reopen to check.');
+      if(check.revision!==data.revision)throw Error('A newer edit exists. Reopen the panel.');
+      status.textContent='Saved on both sites · Revision '+data.revision;
+    }catch(err){status.textContent=err.message;save.disabled=false}
+    finally{scroll.inert=false;host.querySelector('#global-reset')?.removeAttribute('disabled')}
+  };
+}
 let pendingPicks=false;
 async function streamPicks(fields,uid){
   const {data:{session}}=await supabaseClient.auth.getSession();
@@ -8731,6 +8967,7 @@ function renderAIAdmin(state){
     '<p role="status"></p>';
   const users=pickEl('admin-users');
   users.style.display=state.setup?'flex':'none';
+  if(state.setup)prepareAdminTabs();
   if(state.setup&&!users.dataset.loaded){ users.dataset.loaded='1'; loadAdminUsers(); }
   const form=box.querySelector('form'), note=box.querySelector('[role=status]');
   form.onsubmit=async e=>{
