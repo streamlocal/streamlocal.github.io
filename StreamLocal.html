@@ -4886,6 +4886,9 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 #list-note{position:fixed;bottom:7vh;left:50%;transform:translateX(-50%);padding:12px 18px;z-index:5000;border-radius:10px;background:var(--card);box-shadow:0 4px 24px #0006}
 #list-note:empty{display:none}
 #view-picks{padding:clamp(135px,16vh,185px) 5vw 70px;max-width:1300px;margin:auto}
+#view-picks.view{padding-top:clamp(135px,16vh,185px)!important}
+.pick-facts{margin:14px 0 5px;font-size:14px;font-weight:650}
+#pick-grid small{color:var(--muted);line-height:1.5}
 #view-picks h1{font-size:clamp(28px,4vw,50px);letter-spacing:-.04em}
 .pick-form{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 12px}
 .pick-form input,.pick-form select,.pick-form button{border:1px solid #8886;background:var(--card);border-radius:9px;padding:12px;color:var(--text);font:inherit;min-width:0}
@@ -8523,12 +8526,122 @@ function saveDraggedTitle(){
 };
 
 localStorage.removeItem('sl_admin_key');
+function pickRules(request){
+  const s=request.toLowerCase().replace(/(\d)h(?=\d)/g,'$1h ').replace(/\b(\d)\s*(?:hours?|hrs?) and a half\b/g,(_,n)=>(Number(n)*60+30)+' min').replace(/(\d)-(?=min|hour|hr)/g,'$1 ').replace(/\ban? hour and a half\b/g,'90 min').replace(/\bhalf an hour\b/g,'30 min');
+  const hrs=s.match(/\b(\d(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b(?:\s*(?:and\s+)?(\d{1,2}))?/);
+  const mins=s.match(/\b(\d{1,3})\s*(?:minutes?|mins?|m)\b/);
+  const total=hrs?Math.round(+hrs[1]*60)+Number(hrs[2]||0):Number(mins?.[1]||0);
+  const prefix=total?s.slice(0,(hrs||mins).index).trim():'';
+  const strict=/\bexactly$/.test(prefix);
+  let low=total?Math.max(1,total-(strict?0:5)):0, high=total?total+(strict?0:5):0;
+  if(total&&/(?:under|less than|shorter than|below)$/.test(prefix)){low=1;high=total-1;}
+  else if(total&&/(?:at most|no longer than|up to|max|within)$/.test(prefix)||total&&/\b(?:max|maximum|or less)\b/.test(s)){low=1;high=total;}
+  else if(total&&/(?:over|longer than|at least)$/.test(prefix)){low=total+(/at least$/.test(prefix)?0:1);high=0;}
+  const tv=/\b(tv|series|shows?|episodes?|sitcoms?)\b/.test(s),movie=/\b(movies?|films?|flicks?)\b/.test(s);
+  const type=tv&&!movie?'tv':movie&&!tv||(!tv&&total>=60)?'movie':'';
+  const genres=[],exclude=[];
+  for(const [id,pattern] of [[35,/\b(?:com[ei]d(?:y|ies)|commedy|funny|comedys|rom[- ]?coms?|sitcoms?)\b/],[27,/\bhorror\b/],[28,/\baction\b/],[53,/\bthrillers?\b/],[878,/\b(sci[ -]?fi|science fiction)\b/],[10749,/\b(romance|romantic|rom[- ]?coms?)\b/],[16,/\b(animation|animated|cartoons?)\b/],[99,/\bdocumentar(?:y|ies)\b/],[80,/\bcrime\b/],[18,/\bdramas?\b/],[9648,/\bmyster(?:y|ies)\b/],[14,/\bfantasy\b/],[12,/\badventure\b/]]){
+    const m=s.match(pattern);
+    if(m)(/\b(no|not|without|avoid|except|nothing|non)[ -]+(?:any )?$/.test(s.slice(0,m.index))?exclude:genres).push(id);
+  }
+  const count=s.match(/\b(?:give me|show me|suggest|recommend|top|pick|find me|want)\s+(?:like |about )?([1-9]|10)\b(?!\s*(?:h|m(?:in|\b)))/)?.[1];
+  const languages={english:'en',spanish:'es',french:'fr',korean:'ko',japanese:'ja',german:'de',italian:'it',hindi:'hi'};
+  const language=languages[s.match(/\b(english|spanish|french|korean|japanese|german|italian|hindi)\b(?! (?:subtitles|dub))/)?.[1]]||'';
+  const year=s.match(/\b(19[5-9]\d|20[0-2]\d)s\b/);
+  return {language,type,low,high,genres,exclude,or:/\bor\b/.test(s),count:Number(count||5),decade:year?Number(year[1]):0,
+    quality:/\b(good|great|best|highly rated|top rated)\b/.test(s),rewatch:/\brewatch\b/.test(s)};
+}
+function genreIds(ids,type){
+  return [...new Set(ids.map(id=>type==='movie'?id:({28:10759,12:10759,878:10765,14:10765})[id]||id).filter(id=>type==='movie'||![27,53,10749].includes(id)))];
+}
+function matchPick(x,r,details=false){
+  if(!x?.id||x.adult||!['movie','tv'].includes(x.type)||r.type&&r.type!==x.type)return false;
+  if(r.language&&x.original_language!==r.language)return false;
+  const year=Number((x.release_date||x.first_air_date||'').slice(0,4));
+  if(r.decade&&(!year||year<r.decade||year>=r.decade+10))return false;
+  const ids=x.genre_ids||x.genres?.map(g=>g.id)||[];
+  const need=genreIds(r.genres,x.type);
+  if(need.length&&!(r.or?need.some(id=>ids.includes(id)):need.every(id=>ids.includes(id))))return false;
+  if(genreIds(r.exclude,x.type).some(id=>ids.includes(id)))return false;
+  if(r.quality&&(!(x.vote_average>=6.5)||!(x.vote_count>=100)))return false;
+  if(details&&(r.low||r.high)){
+    const n=x.minutes;
+    if(!Number.isFinite(n)||n<r.low||r.high&&n>r.high)return false;
+  }
+  return true;
+}
+async function gatherPicks(r,mode,history,saved){
+  const pool=new Map(), seen=new Set(history.map(x=>x.type+':'+x.id));
+  const today=new Date().toISOString().slice(0,10);
+  function add(x,type,group){
+    const key=type+':'+x.id;
+    if(pool.has(key)||!r.rewatch&&seen.has(key))return;
+    const item={...x,type,title:x.title||x.name,group};
+    if(item.title&&matchPick(item,r))pool.set(key,item);
+  }
+  if(mode==='From My List'){
+    for(const w of saved)if(!r.type||w.type===r.type)pool.set(w.type+':'+w.id,{...w,poster_path:w.poster,group:'saved'});
+  }else{
+    const jobs=[];
+    for(const type of r.type?[r.type]:['movie','tv']){
+      const date=type==='movie'?'primary_release_date':'first_air_date';
+      const params={include_adult:false,[date+'.lte']:today,'vote_count.gte':r.quality?100:30};
+      if(r.language)params.with_original_language=r.language;
+      if(r.quality)params['vote_average.gte']=6.5;
+      if(r.decade){params[date+'.gte']=r.decade+'-01-01';params[date+'.lte']=(r.decade+9)+'-12-31';}
+      if(r.low)params['with_runtime.gte']=r.low;
+      if(r.high)params['with_runtime.lte']=r.high;
+      const need=genreIds(r.genres,type),exclude=genreIds(r.exclude,type);
+      if(need.length)params.with_genres=need.join(r.or?'|':',');
+      if(exclude.length)params.without_genres=exclude.join(',');
+      if(mode==='Trending')jobs.push(['/trending/'+type+'/week',{},type,'trending']);
+      if(mode==='New releases')jobs.push([type==='movie'?'/movie/now_playing':'/tv/on_the_air',{},type,'recent']);
+      for(const [sort,page] of [['popularity.desc',1],['vote_average.desc',1],['popularity.desc',mode==='Surprise me'?2+Math.floor(Math.random()*3):2]]){
+        jobs.push(['/discover/'+type,{...params,sort_by:sort,page},type,'discover']);
+      }
+    }
+    if(mode==='For you')for(const seed of [...history,...saved].slice(0,3))if(!r.type||seed.type===r.type)jobs.unshift(['/'+seed.type+'/'+seed.id+'/recommendations',{},seed.type,'similar']);
+    const feeds=await Promise.all(jobs.map(([path,params])=>tmdb(path,params)));
+    for(let j=0;j<20;j++)feeds.forEach((feed,i)=>{const x=feed?.results?.[j];if(x)add(x,jobs[i][2],jobs[i][3]);});
+  }
+  const items=[...pool.values()];
+  if(mode==='Surprise me')for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]];}
+  return {items,seen};
+}
+async function checkTitle(type,id,r,seen){
+  if(!r.rewatch&&seen.has(type+':'+id))return null;
+  const data=await tmdb('/'+type+'/'+id);
+  if(!data||data.id!==id)return null;
+  const x={...data,type,title:data.title||data.name,minutes:type==='movie'?data.runtime:data.episode_run_time?.[0]||data.last_episode_to_air?.runtime};
+  if((data.release_date||data.first_air_date||'')>new Date().toISOString().slice(0,10))return null;
+  return matchPick(x,r,true)?x:null;
+}
+async function verifyPicks(picks,items,r,seen,mode){
+  const unique=new Map();
+  async function resolve(p){
+    let candidate=items[p.index];
+    if(p.index===-1&&mode!=='From My List'&&['movie','tv'].includes(p.type)&&p.title&&(!r.type||r.type===p.type)){
+      const res=await tmdb('/search/'+p.type,{query:p.title,include_adult:false,[p.type==='movie'?'year':'first_air_date_year']:p.year});
+      const norm=t=>String(t||'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+      const hit=res?.results?.find(x=>[x.title,x.name,x.original_title,x.original_name].some(t=>norm(t)===norm(p.title))&&Number((x.release_date||x.first_air_date||'').slice(0,4))===p.year);
+      if(hit)candidate={type:p.type,id:hit.id};
+    }
+    if(!candidate)return null;
+    const item=candidate.checked?candidate:await checkTitle(candidate.type,candidate.id,r,seen);
+    return item?{item,why:p.why}:null;
+  }
+  for(let i=0;i<picks.length&&unique.size<r.count;i+=4){
+    const batch=await Promise.all(picks.slice(i,i+4).map(resolve));
+    for(const row of batch)if(row&&!unique.has(row.item.type+':'+row.item.id))unique.set(row.item.type+':'+row.item.id,row);
+  }
+  return [...unique.values()].slice(0,r.count);
+}
 let pendingPicks=false;
 async function streamPicks(fields,uid){
   const {data:{session}}=await supabaseClient.auth.getSession();
   if(!session||session.user.id!==uid)throw Error('Please sign in again.');
   const box=pickEl('pick-live'), label=pickEl('pick-phase'), detail=pickEl('pick-summary');
-  const sizes=fields.catalog.length+' titles · '+fields.list.length+' saved · '+fields.history.length+' recently watched';
+  const sizes=fields.catalog.length+' catalog candidates + Gemini suggestions · '+fields.list.length+' saved · '+fields.history.length+' recently watched';
   pickEl('pick-counts').textContent=sizes;
   label.textContent='Comparing titles with your preferences…';
   const response=await fetch(SUPABASE_URL+'/functions/v1/stream-picks',{
@@ -8547,7 +8660,7 @@ async function streamPicks(fields,uid){
     if(item.summary){
       const nearEnd=detail.scrollHeight-detail.scrollTop-detail.clientHeight<30;
       detail.hidden=false;
-      detail.textContent+=item.summary;
+      detail.textContent+=item.summary.replaceAll('**','');
       if(nearEnd)detail.scrollTop=detail.scrollHeight;
     }
     if(item.picks)result=item;
@@ -8561,8 +8674,7 @@ async function streamPicks(fields,uid){
   }
   processLine(remaining);
   if(!result)throw Error('The response ended early. Please try again.');
-  label.textContent=label.textContent.split(' · ')[0]+' · '+result.picks.length+' picks ready';
-  box.classList.remove('working');
+  label.textContent='Checking matches…';
   detail.scrollTop=0;
   return result;
 }
@@ -8654,38 +8766,44 @@ pickEl('pick-form').onsubmit=async e=>{
   try{
     loadWatchlist();
     const history=readHistory(), mode=pickEl('pick-mode').value, mood=pickEl('pick-mood').value.trim();
-    const pool=new Map();
-    function add(item,type,group){
-      const title=item.title||item.name;
-      if(!title||!['tv','movie'].includes(type)||!item.id||item.adult)return;
-      const key=type+':'+item.id;
-      if(!pool.has(key))pool.set(key,{...item,title,type,group});
+    const r=pickRules(mood);
+    const phase=pickEl('pick-phase');
+    phase.textContent='Searching for matches across the catalog…';
+    let {items,seen}=await gatherPicks(r,mode,history,watchlist);
+    const filtered=!!(r.low||r.high||mode==='From My List');
+    if(filtered){
+      const checked=[];
+      for(let i=0;i<Math.min(items.length,mode==='From My List'?60:24)&&checked.length<14;i+=5){
+        if(uid!==currentUser?.id)return;
+        phase.textContent='Checking runtimes and genres…';
+        const batch=await Promise.all(items.slice(i,i+5).map(x=>checkTitle(x.type,x.id,r,seen)));
+        batch.forEach((x,k)=>{if(x)checked.push({...x,checked:true,group:items[i+k].group})});
+      }
+      items=checked;
     }
-    const saved=watchlist.map(w=>({...w,poster_path:w.poster}));
-    if(mode==='From My List')saved.forEach(w=>add(w,w.type,'saved'));
-    else {
-      const seed=history[0]||watchlist[0];
-      const sources=[['/trending/all/week',null,'trending'],['/movie/now_playing','movie','new'],['/tv/on_the_air','tv','airing']];
-      if(mode==='For you'&&seed)sources.push(['/'+seed.type+'/'+seed.id+'/recommendations',seed.type,'similar']);
-      pickEl('pick-phase').textContent='Checking trending titles and new releases…';
-      const feeds=await Promise.all(sources.map(([path])=>tmdb(path)));
-      feeds.forEach((feed,i)=>feed?.results?.forEach(item=>add(item,sources[i][1]||item.media_type,sources[i][2])));
-      if(mode==='For you')saved.slice(0,15).forEach(w=>add(w,w.type,'saved'));
-    }
-    let items=[...pool.values()];
-    if(mode==='Surprise me')for(let i=items.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[items[i],items[j]]=[items[j],items[i]];}
-    items=items.slice(0,95);
-    if(!items.length)throw Error(mode==='From My List'?'Save a title to My List first.':'Couldn’t load the catalog. Check your TMDB connection.');
-    const catalog=items.map(x=>[x.title.slice(0,75),x.type,(x.release_date||x.first_air_date||'').slice(0,4),x.group,x.genre_ids||[]]);
+    if(!items.length&&mode==='From My List')throw Error('No matching titles in My List. Try another filter.');
+    const catalog=items.slice(0,52).map(x=>[x.title.slice(0,75),x.type,(x.release_date||x.first_air_date||'').slice(0,4),x.group,x.genre_ids||x.genres?.map(g=>g.id)||[],x.minutes||null,Number(x.vote_average?.toFixed(1))||null,x.original_language,(x.overview||'').slice(0,145)]);
     if(uid!==currentUser?.id)return;
-    const {picks}=await streamPicks({mode,mood,catalog,list:watchlist.slice(0,45).map(w=>[w.title?.slice(0,65),w.status]),history:history.slice(0,30).map(h=>h.meta.title?.slice(0,65))},uid);
+    const {picks,model}=await streamPicks({discovery:true,mode,mood,catalog,list:watchlist.slice(0,45).map(w=>[w.title?.slice(0,65),w.status]),history:history.slice(0,30).map(h=>h.meta.title?.slice(0,65))},uid);
     if(uid!==currentUser?.id)return;
-    pickEl('pick-grid').replaceChildren(...picks.map(({index,why})=>{
-      const item=items[index], tile=document.createElement('article'), reason=document.createElement('p');
+    phase.textContent='Verifying each suggestion against TMDB…';
+    const matches=await verifyPicks(picks,items,r,seen,mode);
+    if(uid!==currentUser?.id)return;
+    phase.textContent=(model||'Gemini').replace('gemini-','Gemini ').replace('-flash',' Flash')+' · '+matches.length+' verified '+(matches.length===1?'match':'matches');
+    if(matches.length<r.count)pickEl('pick-counts').textContent+=' · Fewer than '+r.count+' matches could be verified.';
+    live.classList.remove('working');
+    live.open=false;
+    pickEl('pick-grid').replaceChildren(...matches.map(({item,why})=>{
+      const tile=document.createElement('article'),reason=document.createElement('p'),facts=document.createElement('div');
+      facts.className='pick-facts';
+      facts.textContent=[item.minutes?item.minutes+' min'+(item.type==='tv'?' episode':''):'',item.vote_average?'★ '+item.vote_average.toFixed(1):'',item.original_language?.toUpperCase()].filter(Boolean).join(' · ');
+      const genres=document.createElement('small');
+      genres.textContent=item.genres?.map(g=>g.name).join(' · ')||'';
       reason.textContent=why;
-      tile.append(createMediaCard(item,item.type,true),reason);
+      tile.append(createMediaCard(item,item.type,true),facts,genres,reason);
       return tile;
     }));
+    if(!matches.length)pickEl('pick-grid').textContent='No close matches could be verified. Try changing the time or genre.';
     renderPickState({...pickState,used:!pickState.owner});
   }catch(err){if(uid===currentUser?.id){live.hidden=true;status.textContent=err.message;}}
   finally{pendingPicks=false;button.disabled=!pickState.enabled||pickState.used;}
