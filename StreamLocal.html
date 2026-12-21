@@ -4893,6 +4893,12 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 .pick-form button{background:var(--accent);color:white;cursor:pointer;font-weight:650}
 .pick-form button:disabled{opacity:.55;cursor:default}
 #view-picks p,#ai-admin p{font-size:14px;line-height:1.55;margin:8px 0;color:var(--muted)}
+#pick-live{margin-top:20px;padding:17px 20px;background:var(--card);border:1px solid #8884;border-radius:14px}
+#pick-live summary{cursor:pointer;font-weight:650;font-size:15px}
+#pick-live.working summary:before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--accent);margin-right:10px;animation:pickPulse 1.3s ease-in-out infinite alternate}
+@keyframes pickPulse{to{opacity:.35}}
+@media(prefers-reduced-motion:reduce){#pick-live.working summary:before{animation:none}}
+#pick-summary{white-space:pre-wrap;overflow-wrap:anywhere;max-height:165px;overflow:auto;font-size:14px;line-height:1.6}
 #pick-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:22px;margin-top:28px}
 #pick-grid .media-card{width:100%;min-width:0;max-width:none;height:auto;aspect-ratio:2/3}
 #pick-grid .card-info{opacity:1}
@@ -4915,7 +4921,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 <input id="pick-mood" maxlength="300" placeholder="A tense mystery with a clever ending…" aria-label="Mood or request">
 <button>Find picks</button></form>
 <p>Gemini uses your request, saved titles and recent viewing when you choose Find picks.</p>
-<p id="pick-status" role="status"></p><div id="pick-grid"></div>
+<p id="pick-status" role="status"></p><details id="pick-live" hidden open><summary id="pick-phase"></summary><p id="pick-counts"></p><div id="pick-summary" hidden></div></details><div id="pick-grid"></div>
 </div>
   <div id="view-settings" class="view" style="padding-top: 100px;">
     <div class="settings-container" style="max-width: 900px; margin: 0 auto;">
@@ -8517,6 +8523,49 @@ function saveDraggedTitle(){
 };
 
 localStorage.removeItem('sl_admin_key');
+let pendingPicks=false;
+async function streamPicks(fields,uid){
+  const {data:{session}}=await supabaseClient.auth.getSession();
+  if(!session||session.user.id!==uid)throw Error('Please sign in again.');
+  const box=pickEl('pick-live'), label=pickEl('pick-phase'), detail=pickEl('pick-summary');
+  const sizes=fields.catalog.length+' titles · '+fields.list.length+' saved · '+fields.history.length+' recently watched';
+  pickEl('pick-counts').textContent=sizes;
+  label.textContent='Comparing titles with your preferences…';
+  const response=await fetch(SUPABASE_URL+'/functions/v1/stream-picks',{
+    method:'POST',headers:{'Content-Type':'application/json',apikey:SUPABASE_ANON_KEY,Authorization:'Bearer '+session.access_token},
+    body:JSON.stringify({...fields,action:'pick',stream:true}),signal:AbortSignal.timeout(65000)
+  });
+  if(!response.ok)throw Error('Couldn’t reach Picks. Please try again.');
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let remaining='', result=null;
+  function processLine(line){
+    if(!line.trim())return;
+    if(uid!==currentUser?.id)throw Error('Account changed.');
+    const item=JSON.parse(line);
+    if(item.error)throw Error(item.error);
+    if(item.model)label.textContent=item.model.replace('gemini-','Gemini ').replace('-flash',' Flash')+' · Finding matches…';
+    if(item.summary){
+      const nearEnd=detail.scrollHeight-detail.scrollTop-detail.clientHeight<30;
+      detail.hidden=false;
+      detail.textContent+=item.summary;
+      if(nearEnd)detail.scrollTop=detail.scrollHeight;
+    }
+    if(item.picks)result=item;
+  }
+  for(;;){
+    const {done,value}=await reader.read();
+    if(done)break;
+    const lines=(remaining+value).split('\n');
+    remaining=lines.pop();
+    lines.forEach(processLine);
+  }
+  processLine(remaining);
+  if(!result)throw Error('The response ended early. Please try again.');
+  label.textContent=label.textContent.split(' · ')[0]+' · '+result.picks.length+' picks ready';
+  box.classList.remove('working');
+  detail.scrollTop=0;
+  return result;
+}
 let adminSequence='', pickAccount, pickState={};
 async function picksAPI(action,fields={}){
   const uid=currentUser?.id;
@@ -8530,7 +8579,7 @@ function renderPickState(state){
   pickState=state;
   pickEl('nav-picks').hidden=!state.enabled;
   pickEl('pick-status').textContent=state.owner?'Unlimited picks':state.used?'Daily pick used. Come back after midnight Eastern.':'One request per day · Resets at midnight Eastern';
-  pickEl('pick-form').querySelector('button').disabled=!state.enabled || state.used;
+  pickEl('pick-form').querySelector('button').disabled=pendingPicks || !state.enabled || state.used;
 }
 async function syncPicks(){
   if(pickAccount!==currentUser?.id){
@@ -8538,6 +8587,9 @@ async function syncPicks(){
     pickEl('admin-panel')?.remove();
     pickEl('pick-grid').replaceChildren();
     pickEl('pick-form').reset();
+    pickEl('pick-live').hidden=true;
+    pickEl('pick-summary').textContent='';
+    pickEl('pick-counts').textContent='';
     renderPickState({});
     if(pickEl('view-picks').classList.contains('active'))switchView('home');
   }
@@ -8561,7 +8613,7 @@ function renderAIAdmin(state){
   if(!box)return;
   renderPickState(state);
   box.innerHTML='<h3>'+(state.setup?'AI integration':'Create admin password')+'</h3><p>'+
-    (state.setup?(state.enabled?'Gemini key saved. Enter a new key to replace it.':'Connect Gemini 3.1 Flash-Lite with a Google AI Studio key.'):'One-time setup for this signed-in account. Use at least 10 characters.')+
+    (state.setup?(state.enabled?'Gemini key saved. Enter a new key to replace it.':'Connect Gemini 3.8 Flash with a Google AI Studio key.'):'One-time setup for this signed-in account. Use at least 10 characters.')+
     '</p><form class="pick-form"><input type="password" autocomplete="new-password" required placeholder="'+(state.setup?'Gemini API key':'New admin password')+'"><button>'+(state.setup?'Save key':'Create password')+'</button></form>'+
     (state.enabled?'<label><input type="checkbox" '+(state.shared?'checked':'')+'> Global access · One request per account per day</label>':'')+
     '<p role="status"></p>';
@@ -8590,7 +8642,15 @@ pickEl('pick-form').onsubmit=async e=>{
   const uid=currentUser?.id, button=e.target.querySelector('button'), status=pickEl('pick-status');
   if(!uid||button.disabled)return;
   button.disabled=true;
-  status.textContent='Finding titles…';
+  pendingPicks=true;
+  const live=pickEl('pick-live');
+  live.open=true;live.hidden=false;live.classList.add('working');
+  pickEl('pick-grid').replaceChildren();
+  pickEl('pick-summary').textContent='';
+  pickEl('pick-summary').hidden=true;
+  pickEl('pick-counts').textContent='';
+  pickEl('pick-phase').textContent='Checking My List and recent viewing…';
+  status.textContent='';
   try{
     loadWatchlist();
     const history=readHistory(), mode=pickEl('pick-mode').value, mood=pickEl('pick-mood').value.trim();
@@ -8607,6 +8667,7 @@ pickEl('pick-form').onsubmit=async e=>{
       const seed=history[0]||watchlist[0];
       const sources=[['/trending/all/week',null,'trending'],['/movie/now_playing','movie','new'],['/tv/on_the_air','tv','airing']];
       if(mode==='For you'&&seed)sources.push(['/'+seed.type+'/'+seed.id+'/recommendations',seed.type,'similar']);
+      pickEl('pick-phase').textContent='Checking trending titles and new releases…';
       const feeds=await Promise.all(sources.map(([path])=>tmdb(path)));
       feeds.forEach((feed,i)=>feed?.results?.forEach(item=>add(item,sources[i][1]||item.media_type,sources[i][2])));
       if(mode==='For you')saved.slice(0,15).forEach(w=>add(w,w.type,'saved'));
@@ -8617,7 +8678,8 @@ pickEl('pick-form').onsubmit=async e=>{
     if(!items.length)throw Error(mode==='From My List'?'Save a title to My List first.':'Couldn’t load the catalog. Check your TMDB connection.');
     const catalog=items.map(x=>[x.title.slice(0,75),x.type,(x.release_date||x.first_air_date||'').slice(0,4),x.group,x.genre_ids||[]]);
     if(uid!==currentUser?.id)return;
-    const {picks}=await picksAPI('pick',{mode,mood,catalog,list:watchlist.slice(0,45).map(w=>[w.title?.slice(0,65),w.status]),history:history.slice(0,30).map(h=>h.meta.title?.slice(0,65))});
+    const {picks}=await streamPicks({mode,mood,catalog,list:watchlist.slice(0,45).map(w=>[w.title?.slice(0,65),w.status]),history:history.slice(0,30).map(h=>h.meta.title?.slice(0,65))},uid);
+    if(uid!==currentUser?.id)return;
     pickEl('pick-grid').replaceChildren(...picks.map(({index,why})=>{
       const item=items[index], tile=document.createElement('article'), reason=document.createElement('p');
       reason.textContent=why;
@@ -8625,7 +8687,8 @@ pickEl('pick-form').onsubmit=async e=>{
       return tile;
     }));
     renderPickState({...pickState,used:!pickState.owner});
-  }catch(err){if(uid===currentUser?.id){status.textContent=err.message;button.disabled=false;}}
+  }catch(err){if(uid===currentUser?.id){live.hidden=true;status.textContent=err.message;}}
+  finally{pendingPicks=false;button.disabled=!pickState.enabled||pickState.used;}
 };
 syncPicks();
 
