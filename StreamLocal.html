@@ -4,7 +4,7 @@
 <head>
   <!-- 1. Content Security Policy (CSP) -->
   <meta http-equiv="Content-Security-Policy"
-    content="script-src 'self' 'unsafe-inline' https://api.themoviedb.org https://api.allorigins.win https://unpkg.com https://static.cloudflareinsights.com; worker-src 'none'; object-src 'none';">
+    content="script-src 'self' 'unsafe-inline' https://api.themoviedb.org https://api.allorigins.win https://unpkg.com https://static.cloudflareinsights.com https://www.youtube.com; worker-src 'none'; object-src 'none';">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Stream Local — Premium Streaming</title>
@@ -4591,6 +4591,38 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 .status-options button[data-status=finished]:before{background:#40ca91}
 @media(max-width:600px){#watchlist-grid .list-choice{font-size:11px;padding:0 2px;gap:4px;min-height:40px}}
 </style>
+<style>
+#details-modal .modal-content {overflow-y:auto}
+#modal-header .modal-header-content {min-width:0; width:100%}
+#modal-header .title-actions {display:flex; flex-wrap:wrap; gap:10px}
+#modal-header .title-actions .btn {justify-content:center; min-height:44px}
+#modal-header #modal-trailer-btn {padding:0; width:46px; font:21px/1 system-ui}
+#modal-trailer-btn[hidden],#trailer-panel [hidden]{display:none!important}
+#modal-trailer-btn[aria-expanded=true]{box-shadow:inset 0 0 0 2px currentColor}
+#trailer-panel {background:#090a0d; color:white}
+#trailer-panel[inert] {position:absolute; top:0; left:0; width:100%; visibility:hidden; pointer-events:none}
+#trailer-panel:not([inert]) + #modal-header {min-height:0;padding-top:22px;background:linear-gradient(#131419,#202129)}
+#trailer-panel:not([inert]) + #modal-header .modal-backdrop {display:none}
+#trailer-panel:not([inert]) + #modal-header .modal-header-content {color:white}
+#trailer-panel:not([inert]) + #modal-header #modal-meta {color:#ccc!important}
+#trailer-panel:not([inert]) + #modal-header .btn-secondary {background:#ffffff22;color:white}
+.trailer-tools {display:flex; align-items:center; gap:10px; height:66px; padding:0 66px 0 16px}
+.trailer-tools button,.trailer-tools select {font:600 14px system-ui; border:1px solid #ffffff26; color:white; background:#222329; border-radius:10px; padding:9px 12px; cursor:pointer}
+.trailer-tools button:hover,.trailer-tools select:hover {background:#383940}
+.trailer-tools select {min-width:0; max-width:100%; text-overflow:ellipsis}
+.trailer-tools button {flex-shrink:0}
+#trailer-stage {background:black; width:100%; aspect-ratio:16/9; min-height:200px; max-height:66dvh}
+#trailer-stage iframe {display:block; width:100%; height:100%; border:0}
+#trailer-info {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:13px; padding:12px 18px; color:#dedee3}
+#trailer-info a {color:white;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:600px){
+  #modal-header .title-actions {gap:7px}
+  #modal-header .title-actions .btn {font-size:13px;padding:9px 11px}
+  #modal-header #modal-trailer-btn {width:42px}
+  .trailer-tools {padding-left:10px;gap:6px}
+  .trailer-tools button,.trailer-tools select {font-size:13px;padding:9px 7px}
+}
+</style>
 </head>
 
 <body>
@@ -4599,6 +4631,17 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
   <div id="details-modal" class="modal-overlay" onclick="if(event.target === this) closeDetails()">
     <div class="modal-content">
       <button class="modal-close" onclick="closeDetails()">&times;</button>
+      <section id="trailer-panel" aria-label="Trailers" inert>
+        <div class="trailer-tools">
+          <button type="button" id="trailer-back">‹ Details</button>
+          <select id="trailer-select" aria-label="Choose trailer"></select>
+        </div>
+        <div id="trailer-stage"></div>
+        <div id="trailer-info">
+          <span id="trailer-message" role="status"></span>
+          <a id="trailer-link" target="_blank" rel="noopener noreferrer">Watch on YouTube ↗</a>
+        </div>
+      </section>
       <div class="modal-header" id="modal-header">
         <div class="modal-backdrop" id="modal-backdrop"></div>
 
@@ -4610,9 +4653,10 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
             <div id="modal-meta" style="font-size:14px; color:var(--muted);"></div>
           </div>
           <p id="modal-overview" style="font-size:15px; line-height:1.5; margin-bottom:24px; max-width:600px;"></p>
-          <div style="display:flex; gap:12px;">
+          <div class="title-actions">
             <button class="btn btn-primary" id="modal-play-btn">▶ Play</button>
             <button class="btn btn-secondary" id="modal-watchlist-btn">➕ Add to List</button>
+            <button type="button" class="btn btn-secondary" id="modal-trailer-btn" aria-label="Watch trailer" title="Watch trailer" aria-controls="trailer-panel" aria-expanded="false" hidden>🎬</button>
             <button type="button" class="list-choice" id="modal-watchlist-status" hidden></button>
           </div>
         </div>
@@ -5204,6 +5248,7 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
 
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 
+<script src="trailers.js?v=1"></script>
 <script src="playback.js?v=20261220b"></script>
 <script>
 /* ===== STYLE & THEME SETUP ===== */
@@ -7518,6 +7563,7 @@ function toggleWatchlist(id, type, title, poster) {
 let detailRequestId = 0, episodeRequestId = 0, actorRequestId = 0;
 let detailsReturnFocus = null, actorReturnFocus = null;
 async function showDetails(id, type) {
+  globalThis.StreamTrailers?.reset();
   detailsReturnFocus = document.activeElement;
   const requestId = ++detailRequestId;
   ++episodeRequestId;
@@ -7604,6 +7650,7 @@ async function showDetails(id, type) {
   const watchBtn = document.getElementById('modal-watchlist-btn');
   updateModalWatchlist(id, type);
   watchBtn.onclick = () => toggleWatchlist(id, type, title, d.poster_path);
+  globalThis.StreamTrailers?.prepare(type, id, title, year, d.videos?.results, tmdb);
 
   if (d.credits && d.credits.cast) {
     const castHtml = d.credits.cast.slice(0, 10).map(c => `
@@ -7646,8 +7693,10 @@ async function loadModalEpisodes(seasonNum) {
   const requestId = ++episodeRequestId;
   const titleId = currentModalId;
   const s = parseInt(seasonNum);
-  const data = await tmdb(`/tv/${titleId}/season/${s}`);
+  globalThis.StreamTrailers?.season(s);
+  const data = await tmdb(`/tv/${titleId}/season/${s}`, {append_to_response:'videos'});
   if (requestId !== episodeRequestId || titleId !== currentModalId) return;
+  globalThis.StreamTrailers?.seasonVideos(s, data?.videos?.results);
 
   if (!data || !data.episodes) {
     container.innerHTML = '<div style="color:var(--muted); padding:10px;">Failed to load episodes.</div>';
@@ -7680,6 +7729,7 @@ async function loadModalEpisodes(seasonNum) {
 }
 
 function closeDetails() {
+  globalThis.StreamTrailers?.reset();
   ++detailRequestId; ++episodeRequestId;
   document.getElementById('details-modal').classList.remove('open','closing');
   detailsReturnFocus?.focus();
@@ -8514,7 +8564,7 @@ function initAccessibility() {
       if (document.getElementById('admin-panel')) { document.getElementById('admin-panel').remove(); refreshScrollLock(); return; }
       if (document.getElementById('surprise-modal')) { document.getElementById('surprise-modal').remove(); refreshScrollLock(); return; }
       const top = ['avatar-picker-modal','actor-modal','details-modal'].find(id => document.getElementById(id).classList.contains('open'));
-      if (top) { if (top === 'details-modal') closeDetails(); else if (top === 'actor-modal') closeActorDetails(); else closeAvatarPicker(); refreshScrollLock(); }
+      if (top) { if (top === 'details-modal') { if (!globalThis.StreamTrailers?.back()) closeDetails(); } else if (top === 'actor-modal') closeActorDetails(); else closeAvatarPicker(); refreshScrollLock(); }
       else if (document.getElementById('player-overlay').classList.contains('open')) closePlayer();
       else closeProfileDropdown();
     }
