@@ -438,3 +438,61 @@ article.sports-card {
 .sports-card:focus-within {
   z-index: 1;
 }
+
+/* Personal movie ratings */
+#watchlist-grid .watchlist-item { position:relative; isolation:isolate; }
+.movie-score {
+  position:absolute; z-index:11; top:8px; right:8px; border:1px solid #ffffff38;
+  border-radius:999px; color:#fff; background:#08090ddb; padding:6px 10px;
+  font:600 .875rem/1.3 var(--font-family); cursor:pointer; box-shadow:0 2px 8px #0003;
+}
+.movie-score::first-letter { color:#ffcf66; }
+.movie-score:hover { background:#16161c; border-color:#ffcf66; }
+body:has(#movie-rating[open]) { overflow:hidden; }
+#movie-rating {
+  margin:auto; width:min(38rem,calc(100vw - 2rem)); max-width:none;
+  max-height:calc(100dvh - 2rem); overflow-y:auto; overscroll-behavior:contain;
+  border-radius:20px; padding:clamp(18px,4vw,32px); background:var(--card);
+  color:var(--text); border:1px solid var(--line); box-shadow:0 24px 96px #0008;
+}
+#movie-rating::backdrop { background:#04050ac9; backdrop-filter:blur(9px); }
+#movie-rating [hidden] { display:none; }
+.rate-film { display:flex; gap:20px; align-items:center; margin-bottom:24px; }
+.rate-film img { flex:none; width:clamp(64px,16vw,84px); height:auto; aspect-ratio:2/3; border-radius:8px; object-fit:cover; box-shadow:0 4px 16px #0004; }
+.rate-film > div { flex:1; min-width:0; }
+.rate-kicker { display:flex; gap:10px; justify-content:space-between; align-items:center; color:var(--muted); font-size:.8125rem; letter-spacing:.09em; font-weight:650; text-transform:uppercase; }
+#movie-rating-count { font-weight:500; letter-spacing:normal; text-transform:none; white-space:nowrap; }
+#movie-rating-title { margin:8px 0; font-size:clamp(1.4rem,4vw,2rem); line-height:1.1; letter-spacing:-.035em; overflow-wrap:anywhere; outline:none; }
+#movie-rating-question { font-size:1rem; line-height:1.4; color:var(--muted); }
+#movie-rating button { cursor:pointer; color:inherit; font-family:inherit; }
+#movie-rating-scores { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:7px; }
+#movie-rating-scores button {
+  height:48px; background:var(--surface-hover); font-size:1.125rem; font-weight:650;
+  border:1px solid var(--line); border-radius:10px; font-variant-numeric:tabular-nums;
+}
+#movie-rating-scores button:is(:hover,:focus-visible,[aria-current=true]) {
+  border-color:var(--accent); background:color-mix(in srgb,var(--accent) 24%,var(--card));
+}
+.rate-scale,.rate-actions { display:flex; justify-content:space-between; align-items:center; }
+.rate-scale { color:var(--muted); font-size:.875rem; margin-top:10px; }
+.rate-actions { margin-top:22px; padding-top:14px; border-top:1px solid var(--line); }
+.rate-actions button { background:none; border:none; height:40px; font-size:.9375rem; font-weight:550; }
+.rate-actions button:hover { text-decoration:underline; text-underline-offset:4px; }
+#movie-rating #movie-rating-later { color:var(--muted); }
+#movie-rating-error { margin-top:14px; }
+@media(max-width:560px) {
+  #movie-rating-scores { grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+  .rate-film { gap:14px; margin-bottom:18px; }
+  .rate-kicker { font-size:.75rem; }
+  .rate-actions { margin-top:16px; padding-top:10px; }
+}
+@media(max-height:420px) and (min-width:480px) {
+  #movie-rating { padding:14px 18px; }
+  .rate-film { margin-bottom:12px; }
+  .rate-film img { width:52px; }
+  #movie-rating-title { margin:4px 0; font-size:1.25rem; }
+  #movie-rating-scores { grid-template-columns:repeat(10,minmax(0,1fr)); gap:4px; }
+  #movie-rating-scores button { height:42px; }
+  .rate-scale { margin-top:5px; }
+  .rate-actions { margin-top:10px; padding-top:5px; }
+}

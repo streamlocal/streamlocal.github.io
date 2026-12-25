@@ -303,3 +303,57 @@ test('VidCore starts from the correct episode and ignores another episode',()=>{
   assert.equal(f.embed(idx).searchParams.get('startAt'),'180');
   assert.equal(f.embed(idx,2,5).searchParams.has('startAt'),false);
 });
+
+test('crossing the movie cutoff persists immediately and leaves the resume timestamp intact', () => {
+  const f = watchFixture('movie');
+  const list = () => JSON.parse(f.storage.get('aether_v2_watchlist') || '[]');
+  f.storage.set('sl_synced_uid','viewer');
+  f.storage.set('aether_v2_watchlist', JSON.stringify([
+    {id:123, type:'movie', title:'Test title', status:'watching', manualStatus:true},
+    {id:123, type:'tv', title:'Same ID', status:'watching'}
+  ]));
+  const progress = currentTime => f.send('timeupdate', { currentTime, duration:7200 });
+  progress(6298);
+  progress(6299);
+  assert.equal(list()[0].status, 'watching');
+  progress(6300);
+  assert.equal(list()[0].status, 'finished');
+  assert.equal(list()[1].status, 'watching');
+  assert.equal(f.history()[0].completed, true);
+  assert.equal(f.history()[0].duration, 7200);
+  assert.equal(f.history()[0].progress, 87.5);
+  assert.equal(f.embed().searchParams.get('t'), '6300');
+  assert.ok(JSON.parse(f.storage.get('sl_pending_movies:viewer'))[123]);
+  progress(6312);
+  f.events.pagehide();
+  assert.equal(f.history()[0].position, 6312);
+  assert.equal(list().length, 2);
+});
+
+test('a finished movie without an existing list entry is recorded once even if the tab closes', () => {
+  const f = watchFixture('movie');
+  f.tick(3); f.tick(4);
+  assert.equal(f.storage.has('aether_v2_watchlist'), false);
+  f.tick(1350);
+  f.events.pagehide();
+  const list = () => JSON.parse(f.storage.get('aether_v2_watchlist'));
+  assert.deepEqual(list(), [{id:123,type:'movie',title:'Test title',status:'finished'}]);
+  f.send('ended');
+  assert.equal(list().length,1);
+  const show = watchFixture('tv');
+  show.tick(1349); show.tick(1350); show.events.pagehide();
+  assert.equal(show.history()[0].completed, undefined);
+  show.send('ended');
+  assert.equal(show.storage.has('aether_v2_watchlist'), false);
+});
+
+test('runtime fallback works without a reported duration and unknown runtimes stay incomplete', () => {
+  const f = watchFixture('movie');
+  f.send('timeupdate',{currentTime:6299});
+  f.send('timeupdate',{currentTime:6300});
+  assert.equal(f.storage.has('aether_v2_watchlist'),false);
+  f.run('currentMedia.meta.runtime = 120');
+  f.send('timeupdate',{currentTime:6301});
+  assert.equal(f.history()[0].completed,true);
+  assert.equal(f.history()[0].duration,7200);
+});

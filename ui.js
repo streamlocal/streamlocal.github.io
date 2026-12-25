@@ -51,21 +51,61 @@
   function watchStatus(item) {
     return Object.hasOwn(watchStatuses, item.status) ? item.status : 'want';
   }
+  function movieFinished(meta, playback) {
+    if (!playback) return false;
+    if (playback.completed === true || playback.progress === 100) return true;
+    const { position, progress } = playback;
+    if (!Number.isFinite(position) || position <= 0) return false;
+    // Player timestamps are seconds. TMDB runtime is in minutes. Older history
+    // records only contain a position and a percentage from the same event.
+    let duration = playback.duration;
+    if (!(Number.isFinite(duration) && duration > 0)) {
+      if (Number.isFinite(meta?.runtime) && meta.runtime > 0) duration = meta.runtime * 60;
+      else if (Number.isFinite(progress) && progress > 0 && progress < 100) duration = position * 100 / progress;
+      else return false;
+    }
+    return position <= duration && position >= duration - Math.min(15 * 60, duration / 4);
+  }
   function watchStatusFromProgress(type, season, episode, meta, playback) {
     if (!playback) return 'want';
+    if (type === 'movie' && movieFinished(meta, playback)) return 'finished';
     const last = meta?.last_episode_to_air;
     const seriesFinished = ['Ended', 'Canceled'].includes(meta?.status) && season > 0 &&
       last?.season_number === season && last?.episode_number === episode;
     if (playback.progress >= 100 && (type === 'movie' || seriesFinished || playback.completed === true)) return 'finished';
     return playback.position > 0 || playback.progress > 0 ? 'watching' : 'want';
   }
-  function trackWatchStatus(list, id, type, status) {
+  function trackWatchStatus(list, id, type, status, meta) {
     if (!Array.isArray(list) || status === 'want') return list;
     const index = list.findIndex(item => item?.id === id && item.type === type);
-    if (index < 0 || list[index].manualStatus || ['finished', status].includes(watchStatus(list[index]))) return list;
+    if (index < 0 && type === 'movie' && status === 'finished' && Number.isInteger(id)) {
+      return [{ id, type, title: meta?.title || meta?.name || 'Movie ' + id, poster: meta?.poster_path, status }, ...list];
+    }
+    if (index < 0 || ['finished', status].includes(watchStatus(list[index]))) return list;
+    // A movie set to Watching manually can still move to Finished on
+    // new playback. A deliberate reset to Want to Watch stays pinned.
+    const finishWatching = type === 'movie' && status === 'finished' && list[index].status === 'watching';
+    if (list[index].manualStatus && !finishWatching) return list;
     const next = list.slice();
     next[index] = { ...next[index], status };
     return next;
+  }
+  function finishedMovie(item) {
+    return item?.type === 'movie' && Number.isInteger(item.id) && item.status === 'finished';
+  }
+  function movieRating(item) {
+    const value = item?.userRating;
+    return finishedMovie(item) && Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
+  }
+  // A page can disappear before a queued cloud write reaches Supabase.
+  // Remember only affected movie IDs, so a reload doesn't revive deleted titles.
+  function markMoviePending(storage, id) {
+    const uid = storage.getItem('sl_synced_uid');
+    if (!uid) return;
+    const key = 'sl_pending_movies:' + uid;
+    let pending;
+    try { pending = JSON.parse(storage.getItem(key)); } catch (_) {}
+    storage.setItem(key, JSON.stringify({ ...pending, [id]: (Number(pending?.[id]) || 0) + 1 }));
   }
   function parseProfile(data) {
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid profile');
@@ -112,7 +152,7 @@
     return result;
   }
   const watchRank = { want: 0, watching: 1, finished: 2 };
-  function mergeAppData(localData, remoteData) {
+  function mergeAppData(localData, remoteData, pendingMovies = {}) {
     const local = localData && typeof localData === 'object' ? localData : {};
     const remote = remoteData && typeof remoteData === 'object' ? remoteData : {};
     let needsSync = false;
@@ -134,12 +174,17 @@
         watchMap.set(key, item);
         needsSync = true;
       } else {
-        const nextStatus = existing.manualStatus ? watchStatus(existing)
+        const pendingFinish = finishedMovie(item) && Object.hasOwn(pendingMovies, item.id);
+        const nextStatus = pendingFinish ? 'finished'
+          : existing.manualStatus ? watchStatus(existing)
           : item.manualStatus ? watchStatus(item)
           : (watchRank[watchStatus(item)] > watchRank[watchStatus(existing)] ? watchStatus(item) : watchStatus(existing));
         const nextManual = Boolean(existing.manualStatus || item.manualStatus);
-        if (nextStatus !== watchStatus(existing) || nextManual !== Boolean(existing.manualStatus)) {
-          watchMap.set(key, { ...existing, status: nextStatus, manualStatus: nextManual });
+        const newerRating = movieRating(item) && (!movieRating(existing) || (item.ratedAt || 0) > (existing.ratedAt || 0));
+        if (newerRating || nextStatus !== watchStatus(existing) || nextManual !== Boolean(existing.manualStatus)) {
+          const next = { ...existing, status: nextStatus, manualStatus: nextManual };
+          if (newerRating) Object.assign(next, { userRating: item.userRating, ratedAt: item.ratedAt });
+          watchMap.set(key, next);
           needsSync = true;
         }
       }
@@ -240,5 +285,5 @@
 
     return { data: merged, needsSync };
   }
-  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme, watchStatuses, watchStatus, watchStatusFromProgress, trackWatchStatus, mergeAppData };
+  return { themes, styles, escapeHTML, mediaType, filterResults, validURL, parseProfile, normalizeSearch, rankSearchResults, nextSearchIndex, normalizeTheme, watchStatuses, watchStatus, watchStatusFromProgress, trackWatchStatus, movieFinished, finishedMovie, movieRating, markMoviePending, mergeAppData };
 });

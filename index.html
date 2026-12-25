@@ -4546,8 +4546,8 @@ nav.scrolled {
 </style>
 
   <meta name="description" content="Discover movies, shows, and live sports. Keep your favorites and continue watching with Stream Local.">
-  <link rel="stylesheet" href="appearance.css?v=backend-sync-1">
-  <script src="ui.js?v=backend-sync-1"></script>
+  <link rel="stylesheet" href="appearance.css?v=20261225">
+  <script src="ui.js?v=20261225"></script>
   <script src="sports.js?v=1"></script>
   <script src="account.js?v=20261031b"></script>
   <script>
@@ -5249,6 +5249,24 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 
 <script src="trailers.js?v=1"></script>
+<dialog id="movie-rating" aria-labelledby="movie-rating-title" aria-describedby="movie-rating-question">
+  <div class="rate-film">
+    <img alt="" width="84" height="126" hidden>
+    <div aria-live="polite" aria-atomic="true">
+      <div class="rate-kicker">Your rating<span id="movie-rating-count"></span></div>
+      <h2 id="movie-rating-title" tabindex="-1" autofocus></h2>
+      <p id="movie-rating-question">How would you rate this movie?</p>
+    </div>
+  </div>
+  <div id="movie-rating-scores" role="group" aria-label="Rate from 1 to 10"></div>
+  <div class="rate-scale" aria-hidden="true"><span>Didn't like it</span><span>Loved it</span></div>
+  <p id="movie-rating-error" role="alert" hidden></p>
+  <div class="rate-actions">
+    <button type="button" id="movie-rating-later">Rate later</button>
+    <button type="button" id="movie-rating-skip">Skip this movie</button>
+  </div>
+</dialog>
+<script src="movie-ratings.js?v=20261225"></script>
 <script src="playback.js?v=20261220b"></script>
 <script>
 /* ===== STYLE & THEME SETUP ===== */
@@ -5727,6 +5745,8 @@ function syncToServer() {
   const userId = currentUser.id;
   const username = currentUser.user_metadata?.username || (currentUser.email || '').replace('@streamlocal.user', '') || null;
   const data = getAppData();
+  const pendingKey = 'sl_pending_movies:' + userId;
+  const pendingMovies = localStorage.getItem(pendingKey);
   syncQueue = syncQueue.then(async () => {
     if (userId !== currentUser?.id) return;
     try {
@@ -5734,8 +5754,11 @@ function syncToServer() {
         { user_id: userId, username, app_data: data, updated_at: new Date().toISOString() },
         { onConflict: 'user_id' }
       );
-      if (!error) {
-        try { localStorage.setItem('sl_synced_uid', userId); } catch (_) {}
+      if (!error && userId === currentUser?.id) {
+        try {
+          localStorage.setItem('sl_synced_uid', userId);
+          if (pendingMovies && pendingMovies === localStorage.getItem(pendingKey)) localStorage.removeItem(pendingKey);
+        } catch (_) {}
       }
       if (userId === currentUser?.id) setSyncStatus(error ? '⚠️ Sync failed. Your data is saved on this device.' : '✅ Synced');
     } catch (_) {
@@ -5758,10 +5781,20 @@ async function loadFromServer(mergeLocal = false) {
   if (!data?.app_data) return null;
   let d = data.app_data;
   let mergedLocal = false;
+  const pending = readSourceSetting('sl_pending_movies:' + sessionUserId, {});
   if (mergeLocal && typeof StreamUI.mergeAppData === 'function') {
-    const merged = StreamUI.mergeAppData(getAppData(), d);
+    const merged = StreamUI.mergeAppData(getAppData(), d, pending);
     d = merged.data;
     mergedLocal = merged.needsSync;
+  } else if (pending && Object.keys(pending).length) {
+    // A previous tab may have closed during sync. Restore only pending movies.
+    const local = getAppData();
+    const relevant = item => item?.type === 'movie' && Object.hasOwn(pending, item.id);
+    const watchlist = local.watchlist.filter(relevant);
+    const history = local.history.filter(relevant);
+    const recovered = StreamUI.mergeAppData({ watchlist, history }, d, pending).data;
+    d = { ...d, watchlist: recovered.watchlist, history: recovered.history };
+    mergedLocal = true;
   }
 
   // Merge into localStorage — only overwrite if server has data
@@ -5839,6 +5872,7 @@ async function loadFromServer(mergeLocal = false) {
   }
   updateProfileButton();
   if(typeof applySiteControls==='function')applySiteControls();
+  globalThis.StreamRatings?.onSync(sessionUserId);
   return true;
 }
 
@@ -7501,6 +7535,10 @@ function setWatchStatus(item, status, controlId) {
   updateModalWatchlist(item.id, item.type);
   document.getElementById('watchlist-announcement').textContent = item.title + ' is in ' + StreamUI.watchStatuses[watchlist[index].status] + '.';
   (document.getElementById(controlId) || document.querySelector('#watchlist-filters [aria-pressed="true"]'))?.focus();
+  if (StreamUI.finishedMovie(watchlist[index])) {
+    StreamUI.markMoviePending(localStorage, item.id);
+    StreamRatings.prompt(item.id);
+  }
   syncToServer();
 }
 
@@ -7512,18 +7550,22 @@ function updateModalWatchlist(id, type) {
   if (item) populateWatchStatus(select, item);
 }
 
-function loadWatchlist() {
-  try {
-    const value = JSON.parse(localStorage.getItem('aether_v2_watchlist') || '[]');
-    watchlist = Array.isArray(value) ? value.filter(item => item && Number.isInteger(item.id) && ['movie','tv'].includes(item.type)) : [];
-  } catch (_) { watchlist = []; }
-  const grid = document.getElementById('watchlist-grid');
+function readWatchlist() {
+  const saved = readSourceSetting('aether_v2_watchlist', []);
+  if (!Array.isArray(saved)) return [];
   const history = readHistory();
-  watchlist = watchlist.map(item => {
-    if (Object.hasOwn(StreamUI.watchStatuses, item.status)) return item;
+  return saved.filter(item => item && Number.isInteger(item.id) && ['movie','tv'].includes(item.type)).map(item => {
+    const valid = Object.hasOwn(StreamUI.watchStatuses, item.status);
+    if (valid && (item.manualStatus || item.type !== 'movie' || item.status === 'finished')) return item;
     const previous = history.find(entry => entry.id === item.id && entry.type === item.type);
-    return { ...item, status: StreamUI.watchStatusFromProgress(item.type, previous?.s, previous?.e, null, previous) };
+    const status = StreamUI.watchStatusFromProgress(item.type, previous?.s, previous?.e, null, previous);
+    return valid && status !== 'finished' ? item : { ...item, status };
   });
+}
+
+function loadWatchlist() {
+  watchlist = readWatchlist();
+  const grid = document.getElementById('watchlist-grid');
   const visible = watchlist.filter(item => watchlistFilter === 'all' || StreamUI.watchStatus(item) === watchlistFilter);
   grid.replaceChildren(...visible.map(item => {
     const card = createMediaCard({ id:item.id,title:item.title,poster_path:item.poster },item.type);
@@ -7537,6 +7579,7 @@ function loadWatchlist() {
     control.id = 'watchlist-status-' + item.type + '-' + item.id;
     populateWatchStatus(control, item);
     wrapper.append(card, control);
+    if (StreamUI.finishedMovie(item)) wrapper.append(StreamRatings.control(item));
     return wrapper;
   }));
   const empty = document.getElementById('watchlist-empty');
@@ -7881,6 +7924,10 @@ function saveHistory(id, type, meta, s, e, playback = null, refresh = true) {
     progress: Number.isFinite(progress) ? Math.min(100, Math.max(0, progress)) : 0
   };
   if (Number.isFinite(position) && position >= 0) newItem.position = position;
+  if (type === 'movie') {
+    const duration = playback?.duration ?? existing?.duration;
+    if (Number.isFinite(duration) && duration > 0) newItem.duration = duration;
+  }
   if (playback?.completed || (!playback && existing?.completed)) newItem.completed = true;
 
   localStorage.setItem('aether_v2_history', JSON.stringify([newItem, ...hist.filter(x => x.id !== id || x.type !== type)].slice(0, 15)));
@@ -7965,16 +8012,20 @@ let pendingWatchProgress = null;
 let lastWatchWriteAt = -Infinity;
 let lastWatchSyncAt = -Infinity;
 let watchProgressDirty = false;
+let movieInFinishWindow = false;
 
 function flushWatchProgress(force = false) {
   const now = Date.now();
   if (pendingWatchProgress && (force || now - lastWatchWriteAt >= 5000)) {
-    const { id, type, meta, season, episode, position, progress } = pendingWatchProgress;
-    const status = StreamUI.watchStatusFromProgress(type, season, episode, meta, { position, progress });
-    saveHistory(id, type, meta, season, episode, { position, progress, completed: status === 'finished' }, false);
+    const { id, type, meta, season, episode, position, progress, duration } = pendingWatchProgress;
+    const status = StreamUI.watchStatusFromProgress(type, season, episode, meta, pendingWatchProgress);
+    saveHistory(id, type, meta, season, episode, { position, progress, duration, completed: status === 'finished' }, false);
     const saved = readSourceSetting('aether_v2_watchlist', []);
-    const updated = StreamUI.trackWatchStatus(saved, id, type, status);
-    if (updated !== saved) localStorage.setItem('aether_v2_watchlist', JSON.stringify(updated));
+    const updated = StreamUI.trackWatchStatus(saved, id, type, status, meta);
+    if (updated !== saved) {
+      localStorage.setItem('aether_v2_watchlist', JSON.stringify(updated));
+      if (type === 'movie' && status === 'finished') StreamUI.markMoviePending(localStorage, id);
+    }
     pendingWatchProgress = null;
     lastWatchWriteAt = now;
     watchProgressDirty = true;
@@ -7988,9 +8039,21 @@ function flushWatchProgress(force = false) {
   }
 }
 
-function recordWatchProgress(position, progress, force = false) {
+function recordWatchProgress(position, progress, force = false, duration = null) {
   if (!currentMedia) return;
-  pendingWatchProgress = { ...currentMedia, season: currentSeason, episode: currentEp, position, progress };
+  if (currentMedia.type === 'movie' && !(Number.isFinite(duration) && duration > 0)) {
+    const runtime = currentMedia.meta?.runtime;
+    if (Number.isFinite(runtime) && runtime > 0) {
+      duration = runtime * 60;
+      if (position > 0 && position <= duration) progress = position / duration * 100;
+    }
+  }
+  pendingWatchProgress = { ...currentMedia, season: currentSeason, episode: currentEp, position, progress, duration };
+  if (currentMedia.type === 'movie') {
+    const finished = StreamUI.movieFinished(currentMedia.meta, pendingWatchProgress);
+    if (finished && !movieInFinishWindow) force = true;
+    movieInFinishWindow = finished;
+  }
   flushWatchProgress(force);
   if (currentMedia.type === 'tv' && progress !== null) {
     document.getElementById('next-ep-floating').style.display = progress >= 85 && !isLastEpisode() ? 'inline-flex' : 'none';
@@ -8014,7 +8077,7 @@ const playbackMonitor = StreamPlayback.createMonitor({
   },
   onProgress(data) {
     const progress = Number.isFinite(data.duration) && data.duration > 0 ? Math.min(100, data.time / data.duration * 100) : null;
-    recordWatchProgress(progress === 100 ? 0 : data.time, progress, data.type === 'seeked');
+    recordWatchProgress(progress === 100 ? 0 : data.time, progress, data.type === 'seeked', data.duration);
   },
   onEpisodeChange({ season, episode, internal }) {
     if (season !== currentSeason || episode !== currentEp) selectEp(episode, season, internal);
@@ -8113,6 +8176,7 @@ async function openMedia(id, type, inS = null, inE = null) {
   const e = inE ?? (type === 'tv' && (inS === null || inS === historyItem?.s) ? historyItem?.e ?? 1 : 1);
 
   currentMedia = { id, type, meta: historyItem?.meta || { title: `TMDB ID: ${id}` } };
+  movieInFinishWindow = false;
   currentSeason = s; currentEp = e;
   currentSrc = 0;
   if (getRememberSource()) {
@@ -8337,6 +8401,7 @@ function closePlayer() {
     else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
     else if (document.msExitFullscreen) document.msExitFullscreen();
   }
+  if (currentMedia?.type === 'movie' && !currentSportsGame) StreamRatings.prompt(currentMedia.id);
 }
 
 /* ===== NEXT EPISODE AUTO-DETECTION ===== */
@@ -8531,6 +8596,7 @@ document.addEventListener('DOMContentLoaded', () => {
   loadWatchlist();
   loadPlaybackSettings();
 
+  authReady.then(() => StreamRatings.start(currentUser?.id));
   bootGlobalSettings();
   setTimeout(()=>settingsReady.then(checkAnnouncements),800);
 
@@ -8565,7 +8631,11 @@ function initAccessibility() {
       if (document.getElementById('surprise-modal')) { document.getElementById('surprise-modal').remove(); refreshScrollLock(); return; }
       const top = ['avatar-picker-modal','actor-modal','details-modal'].find(id => document.getElementById(id).classList.contains('open'));
       if (top) { if (top === 'details-modal') { if (!globalThis.StreamTrailers?.back()) closeDetails(); } else if (top === 'actor-modal') closeActorDetails(); else closeAvatarPicker(); refreshScrollLock(); }
-      else if (document.getElementById('player-overlay').classList.contains('open')) closePlayer();
+      else if (document.getElementById('player-overlay').classList.contains('open')) {
+        // Consume this Escape before a native rating dialog can receive it too.
+        event.preventDefault();
+        closePlayer();
+      }
       else closeProfileDropdown();
     }
     if (event.key === 'Tab') {
