@@ -7,9 +7,22 @@
     content="script-src 'self' 'unsafe-inline' https://api.themoviedb.org https://api.allorigins.win https://unpkg.com https://static.cloudflareinsights.com https://www.youtube.com; worker-src 'none'; object-src 'none';">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Stream Local">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#0b0b0f">
   <title>Stream Local — Premium Streaming</title>
 
 <style>
+.iphone-install-help summary { cursor: pointer; font-weight: 650; }
+.iphone-install-help[open] summary { margin-bottom: 0.75rem; }
+@media (display-mode: standalone), (display-mode: fullscreen) {
+  .iphone-install-help { display: none; }
+}
+
 :root {
   --bg: #0b0b0f;
   --bg-transparent: rgba(11, 11, 15, 0);
@@ -5030,6 +5043,12 @@ button.list-choice[aria-expanded=true]{background:#8883;color:var(--text)}
         </div>
         <p id="auth-success" class="auth-success" role="status" hidden></p>
       </section>
+
+      <details class="settings-card iphone-install-help">
+        <summary>Add Stream Local to your iPhone</summary>
+        <p>Open this site in Safari. Tap Share (look under More if needed), then <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
+        <p>Have saved lists? Before installing, sign in and sync here, or export your guest profile under Data Management. Open the new icon and sign in or import there. Streaming still needs internet.</p>
+      </details>
 
       <div class="settings-card">
         <h3>Appearance</h3>

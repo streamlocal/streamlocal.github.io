@@ -6,6 +6,14 @@ A browser interface for discovering movies, TV shows, and live sports. This GitH
 
 ![Stream Local Home Page](docs/screenshots/home.png)
 
+## Install on iPhone
+
+1. Open [Stream Local](https://streamlocal.github.io/) **in Safari**, not the GitHub file preview. If you have lists saved only in Safari, first sign in and sync under **Settings**, or use **Data Management → Export Data** to keep a copy.
+2. Tap **Share** (under **More** on some layouts) → **Add to Home Screen**. Turn on **Open as Web App** if it appears, and tap **Add**.
+3. Launch **Stream Local** from its Home Screen icon. It opens in its own window, without a Safari address bar. If you do not see your saved items, sign in to the same Stream Local account or import your exported profile.
+
+This is the live GitHub Pages web app. No App Store account, signing, configuration profile, or IPA download is required. Browsing and streaming need an internet connection.
+
 ## Features
 
 - Dark and Light modes with Classic, Glassy · Mac, Redesign, and Editorial styles. Saved Chill preferences migrate to Dark.
@@ -33,7 +41,7 @@ Run all regression checks with Node.js:
 node --test tests/*.test.cjs
 ```
 
-The 41 checks cover account behavior, search, profile migration, playback, My List status, sports favorites, and broadcast links. The suite uses mocks for the account service and player events. Real-account login and third-party playback require live checks.
+The checks cover account behavior, search, profile migration, playback, My List status, sports favorites, and broadcast links. The suite uses mocks for the account service and player events. Real-account login and third-party playback require live checks.
 
 ## Accounts and browser data
 
